@@ -1,0 +1,1758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIM GAME - The Buffer Wars</title>
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #111122;
+    color: #e0e0e0;
+    font-family: 'Courier New', monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding-top: 20px;
+}
+
+h1 {
+    font-size: 28px;
+    color: #88cc66;
+    text-shadow: 0 0 10px rgba(136, 204, 102, 0.3);
+    margin-bottom: 4px;
+    letter-spacing: 3px;
+}
+
+.subtitle {
+    font-size: 12px;
+    color: #555;
+    margin-bottom: 12px;
+}
+
+/* Game canvas wrapper */
+#game-area {
+    position: relative;
+    border: 3px solid #2a2a4e;
+    border-radius: 4px;
+    box-shadow:
+        0 0 20px rgba(68, 136, 255, 0.1),
+        inset 0 0 10px rgba(0, 0, 0, 0.5);
+    background: #111122;
+}
+
+#game-canvas {
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+}
+
+/* Vim-like status bar */
+#vim-statusbar {
+    width: 100%;
+    background: #1a1a2e;
+    border-top: 1px solid #2a2a4e;
+    padding: 0;
+    font-family: 'Courier New', monospace;
+    font-size: 14px;
+}
+
+#status-row-1 {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 8px;
+    background: #222244;
+}
+
+#mode-indicator {
+    color: #f0c040;
+    font-weight: bold;
+}
+
+#status-line {
+    color: #88cc66;
+}
+
+#status-row-2 {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 8px;
+}
+
+#message {
+    color: #888;
+    flex: 1;
+}
+
+#message.msg-good {
+    color: #00ff88;
+}
+
+#message.msg-warn {
+    color: #e94560;
+}
+
+#file-info {
+    color: #666;
+}
+
+/* Key hints below the game */
+#key-hints {
+    margin-top: 16px;
+    display: flex;
+    gap: 20px;
+    font-size: 14px;
+}
+
+.key-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #555;
+}
+
+.key-badge {
+    display: inline-block;
+    background: #2a2a4e;
+    color: #88cc66;
+    border: 1px solid #3a3a5e;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-weight: bold;
+    font-size: 13px;
+    min-width: 24px;
+    text-align: center;
+}
+
+/* Hidden text map for agent DOM extraction */
+#map-text {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+/* Alias for agent compat: status maps to status-line */
+#status {
+    position: absolute;
+    left: -9999px;
+}
+
+#map {
+    position: absolute;
+    left: -9999px;
+}
+
+/* Inventory bar */
+#inventory-bar {
+    width: 100%;
+    background: #1a1a2e;
+    border-top: 1px solid #2a2a4e;
+    padding: 4px 8px;
+    min-height: 28px;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.inv-key {
+    display: inline-block;
+    background: #2a2a4e;
+    color: #44ddff;
+    border: 1px solid #44ddff;
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+#input-display {
+    color: #f0c040;
+    font-weight: bold;
+    margin-left: 8px;
+}
+
+#dialogue-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+}
+
+#dialogue-box {
+    background: #1a1a2e;
+    border: 2px solid #44ddff;
+    border-radius: 8px;
+    padding: 20px;
+    max-width: 500px;
+    font-family: 'Courier New', monospace;
+}
+
+#dialogue-speaker {
+    color: #cc88ff;
+    font-weight: bold;
+    margin-bottom: 8px;
+    font-size: 14px;
+}
+
+#dialogue-text {
+    color: #c8c8d8;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+#dialogue-hint {
+    color: #555;
+    font-size: 11px;
+    margin-top: 12px;
+    text-align: right;
+}
+</style>
+</head>
+<body>
+<h1>VIM GAME</h1>
+<p class="subtitle">The Buffer Wars</p>
+<div id="game-area">
+<canvas id="game-canvas" width="640" height="480"></canvas>
+<div id="inventory-bar"></div>
+<div id="vim-statusbar">
+<div id="status-row-1">
+<span id="mode-indicator">-- NORMAL --</span>
+<span id="status-line">Level 1 | Steps: 0</span>
+</div>
+<div id="status-row-2">
+<span id="message"></span>
+<span id="input-display"></span>
+<span id="file-info">[1,1]</span>
+</div>
+</div>
+</div>
+<div id="key-hints"></div>
+<div id="status" aria-hidden="true"></div>
+<div id="map" aria-hidden="true"></div>
+<div id="map-text" aria-hidden="true"></div>
+<div id="dialogue-overlay" style="display:none">
+<div id="dialogue-box">
+<div id="dialogue-speaker"></div>
+<div id="dialogue-text"></div>
+<div id="dialogue-hint">Press any key to continue</div>
+</div>
+</div>
+<script>
+(function(){
+"use strict";
+var VG = window.VG || {};
+(function(ns) {
+    "use strict";
+
+    ns.TILE_SIZE = 32;
+    ns.ANIM_FRAME_MS = 150;
+    ns.FONT = "bold 16px monospace";
+    ns.CHAR_WIDTH = 16;
+    ns.LINE_HEIGHT = 32;
+
+    ns.COLORS = {
+        grass:      "#5b8c3e",
+        grassAlt:   "#528236",
+        grassLight: "#6b9c4e",
+        wall:       "#5a5a6e",
+        wallLight:  "#7a7a8e",
+        wallDark:   "#3a3a4e",
+        wallLine:   "#4a4a5e",
+        void:       "#111122",
+        voidGrid:   "#1a1a33",
+        textBg:     "#2a2a3e",
+        textChar:   "#c8c8d8",
+        textCharHl: "#ffd700",
+        player:     "#f0c040",
+        playerBody: "#e8a020",
+        playerSkin: "#fdd",
+        playerEye:  "#222",
+        coin:       "#ffd700",
+        coinShine:  "#fff8b0",
+        coinShadow: "#cc9900",
+        keystone:   "#44ddff",
+        keystoneGlow: "#88eeff",
+        portal:     "#4488ff",
+        portalGlow: "#88bbff",
+        portalDark: "#2255aa",
+        npc:        "#cc88ff",
+        npcSkin:    "#ffe0c0",
+        bush:       "#3a6e2a",
+        bushLight:  "#4a8e3a",
+        statusBg:   "#1a1a2e",
+        statusText: "#88cc66",
+        modeText:   "#f0c040",
+        msgWarn:    "#e94560",
+        msgGood:    "#00ff88",
+        invBg:      "#1a1a2e",
+        invBorder:  "#3a3a5e",
+        invKey:     "#88cc66",
+        starGold:   "#ffd700",
+        starEmpty:  "#333355"
+    };
+
+    ns.TILE = {
+        VOID:      0,
+        FLOOR:     1,
+        WALL:      2,
+        TEXT:      3,
+        TEXT_VOID: 4,
+        BUSH:      5,
+        PORTAL:    6
+    };
+
+})(VG);
+var VG = window.VG || {};
+(function(ns) {
+    "use strict";
+
+    function TextBuffer(lines, opts) {
+        opts = opts || {};
+        this.lines = lines.map(function(l) { return l; });
+        this.cursorRow = 0;
+        this.cursorCol = 0;
+        this.lastFind = null;
+        this.unlockedCommands = {};
+
+        this.isWalkable = opts.isWalkable || function(row, col, ch) {
+            return ch !== "#" && ch !== undefined;
+        };
+    }
+
+    TextBuffer.prototype.setCursor = function(row, col) {
+        this.cursorRow = row;
+        this.cursorCol = col;
+    };
+
+    TextBuffer.prototype.charAt = function(row, col) {
+        if (row < 0 || row >= this.lines.length) return undefined;
+        if (col < 0 || col >= this.lines[row].length) return undefined;
+        return this.lines[row][col];
+    };
+
+    TextBuffer.prototype.lineLen = function(row) {
+        if (row < 0 || row >= this.lines.length) return 0;
+        return this.lines[row].length;
+    };
+
+    TextBuffer.prototype.moveTo = function(row, col) {
+        var ch = this.charAt(row, col);
+        if (ch === undefined) return false;
+        if (!this.isWalkable(row, col, ch)) return false;
+        this.cursorRow = row;
+        this.cursorCol = col;
+        return true;
+    };
+
+    var commands = {};
+
+    // --- hjkl basic movement ---
+
+    commands.h = function(buf) {
+        return buf.moveTo(buf.cursorRow, buf.cursorCol - 1);
+    };
+
+    commands.l = function(buf) {
+        return buf.moveTo(buf.cursorRow, buf.cursorCol + 1);
+    };
+
+    commands.j = function(buf) {
+        return buf.moveTo(buf.cursorRow + 1, buf.cursorCol);
+    };
+
+    commands.k = function(buf) {
+        return buf.moveTo(buf.cursorRow - 1, buf.cursorCol);
+    };
+
+    // --- Word motion helpers ---
+
+    function isWordChar(ch) { return /[a-zA-Z0-9_]/.test(ch); }
+    function isWhitespace(ch) { return ch !== undefined && /\s/.test(ch); }
+    function charClass(ch) {
+        if (ch === undefined) return -1;
+        if (isWhitespace(ch)) return 0;
+        if (isWordChar(ch)) return 1;
+        return 2;
+    }
+
+    function linearize(buf) {
+        var chars = [], positions = [];
+        for (var r = 0; r < buf.lines.length; r++) {
+            for (var c = 0; c < buf.lines[r].length; c++) {
+                chars.push(buf.lines[r][c]);
+                positions.push({row: r, col: c});
+            }
+            if (r < buf.lines.length - 1) {
+                chars.push("\n");
+                positions.push({row: r, col: buf.lines[r].length});
+            }
+        }
+        return {chars: chars, positions: positions};
+    }
+
+    function linearIndex(buf) {
+        var idx = 0;
+        for (var r = 0; r < buf.cursorRow; r++) {
+            idx += buf.lines[r].length + 1;
+        }
+        idx += buf.cursorCol;
+        return idx;
+    }
+
+    // --- Word motions w/e/b/W/E/B ---
+
+    commands.w = function(buf) {
+        var lin = linearize(buf);
+        var i = linearIndex(buf), len = lin.chars.length;
+        if (i >= len - 1) return false;
+        var startClass = charClass(lin.chars[i]);
+        while (i < len - 1 && charClass(lin.chars[i]) === startClass) i++;
+        while (i < len - 1 && isWhitespace(lin.chars[i])) i++;
+        if (i < len && lin.positions[i]) {
+            buf.cursorRow = lin.positions[i].row;
+            buf.cursorCol = lin.positions[i].col;
+            return true;
+        }
+        return false;
+    };
+
+    commands.e = function(buf) {
+        var lin = linearize(buf);
+        var i = linearIndex(buf), len = lin.chars.length;
+        if (i >= len - 1) return false;
+        i++;
+        while (i < len && isWhitespace(lin.chars[i])) i++;
+        var cls = charClass(lin.chars[i]);
+        while (i + 1 < len && charClass(lin.chars[i + 1]) === cls) i++;
+        if (i < len && lin.positions[i]) {
+            buf.cursorRow = lin.positions[i].row;
+            buf.cursorCol = lin.positions[i].col;
+            return true;
+        }
+        return false;
+    };
+
+    commands.b = function(buf) {
+        var lin = linearize(buf);
+        var i = linearIndex(buf);
+        if (i <= 0) return false;
+        i--;
+        while (i > 0 && isWhitespace(lin.chars[i])) i--;
+        var cls = charClass(lin.chars[i]);
+        while (i > 0 && charClass(lin.chars[i - 1]) === cls) i--;
+        if (lin.positions[i]) {
+            buf.cursorRow = lin.positions[i].row;
+            buf.cursorCol = lin.positions[i].col;
+            return true;
+        }
+        return false;
+    };
+
+    commands.W = function(buf) {
+        var lin = linearize(buf);
+        var i = linearIndex(buf), len = lin.chars.length;
+        if (i >= len - 1) return false;
+        while (i < len - 1 && !isWhitespace(lin.chars[i])) i++;
+        while (i < len - 1 && isWhitespace(lin.chars[i])) i++;
+        if (i < len && lin.positions[i]) {
+            buf.cursorRow = lin.positions[i].row;
+            buf.cursorCol = lin.positions[i].col;
+            return true;
+        }
+        return false;
+    };
+
+    commands.E = function(buf) {
+        var lin = linearize(buf);
+        var i = linearIndex(buf), len = lin.chars.length;
+        if (i >= len - 1) return false;
+        i++;
+        while (i < len && isWhitespace(lin.chars[i])) i++;
+        while (i + 1 < len && !isWhitespace(lin.chars[i + 1])) i++;
+        if (i < len && lin.positions[i]) {
+            buf.cursorRow = lin.positions[i].row;
+            buf.cursorCol = lin.positions[i].col;
+            return true;
+        }
+        return false;
+    };
+
+    commands.B = function(buf) {
+        var lin = linearize(buf);
+        var i = linearIndex(buf);
+        if (i <= 0) return false;
+        i--;
+        while (i > 0 && isWhitespace(lin.chars[i])) i--;
+        while (i > 0 && !isWhitespace(lin.chars[i - 1])) i--;
+        if (lin.positions[i]) {
+            buf.cursorRow = lin.positions[i].row;
+            buf.cursorCol = lin.positions[i].col;
+            return true;
+        }
+        return false;
+    };
+
+    // --- Line motions 0/^/$ ---
+
+    commands["0"] = function(buf) {
+        if (buf.cursorCol === 0) return false;
+        buf.cursorCol = 0;
+        return true;
+    };
+
+    commands["^"] = function(buf) {
+        var line = buf.lines[buf.cursorRow];
+        var col = 0;
+        while (col < line.length && /\s/.test(line[col])) col++;
+        if (col === buf.cursorCol) return false;
+        buf.cursorCol = col;
+        return true;
+    };
+
+    commands["$"] = function(buf) {
+        var line = buf.lines[buf.cursorRow];
+        var col = line.length - 1;
+        if (col < 0) col = 0;
+        if (col === buf.cursorCol) return false;
+        buf.cursorCol = col;
+        return true;
+    };
+
+    // --- Inline search f/F/t/T/;/, ---
+
+    commands.f = function(buf, ch) {
+        if (!ch) return false;
+        var line = buf.lines[buf.cursorRow];
+        for (var c = buf.cursorCol + 1; c < line.length; c++) {
+            if (line[c] === ch) {
+                buf.cursorCol = c;
+                buf.lastFind = {char: ch, cmd: "f"};
+                return true;
+            }
+        }
+        return false;
+    };
+
+    commands.F = function(buf, ch) {
+        if (!ch) return false;
+        var line = buf.lines[buf.cursorRow];
+        for (var c = buf.cursorCol - 1; c >= 0; c--) {
+            if (line[c] === ch) {
+                buf.cursorCol = c;
+                buf.lastFind = {char: ch, cmd: "F"};
+                return true;
+            }
+        }
+        return false;
+    };
+
+    commands.t = function(buf, ch) {
+        if (!ch) return false;
+        var line = buf.lines[buf.cursorRow];
+        for (var c = buf.cursorCol + 1; c < line.length; c++) {
+            if (line[c] === ch) {
+                var target = c - 1;
+                if (target <= buf.cursorCol) return false;
+                buf.cursorCol = target;
+                buf.lastFind = {char: ch, cmd: "t"};
+                return true;
+            }
+        }
+        return false;
+    };
+
+    commands.T = function(buf, ch) {
+        if (!ch) return false;
+        var line = buf.lines[buf.cursorRow];
+        for (var c = buf.cursorCol - 1; c >= 0; c--) {
+            if (line[c] === ch) {
+                var target = c + 1;
+                if (target >= buf.cursorCol) return false;
+                buf.cursorCol = target;
+                buf.lastFind = {char: ch, cmd: "T"};
+                return true;
+            }
+        }
+        return false;
+    };
+
+    commands[";"] = function(buf) {
+        if (!buf.lastFind) return false;
+        return commands[buf.lastFind.cmd](buf, buf.lastFind.char);
+    };
+
+    commands[","] = function(buf) {
+        if (!buf.lastFind) return false;
+        var opposite = {f: "F", F: "f", t: "T", T: "t"};
+        var oppCmd = opposite[buf.lastFind.cmd];
+        var saved = buf.lastFind;
+        var result = commands[oppCmd](buf, buf.lastFind.char);
+        buf.lastFind = saved;
+        return result;
+    };
+
+    TextBuffer.prototype.execCommand = function(name, arg) {
+        var fn = commands[name];
+        if (!fn) return false;
+        return fn(this, arg);
+    };
+
+    ns.TextBuffer = TextBuffer;
+    ns._commands = commands;
+
+})(VG);
+var VG = window.VG || {};
+(function(ns) {
+    "use strict";
+
+    var CHAR_ARG_CMDS = {f: true, F: true, t: true, T: true, r: true};
+
+    var SIMPLE_CMDS = {
+        h: true, j: true, k: true, l: true,
+        w: true, e: true, b: true,
+        W: true, E: true, B: true,
+        "0": true, "^": true, "$": true,
+        ";": true, ",": true,
+        x: true, "~": true
+    };
+
+    function InputHandler(opts) {
+        this.onCommand = opts.onCommand;
+        this.isUnlocked = opts.isUnlocked || function() { return true; };
+        this.onPendingChange = opts.onPendingChange || function() {};
+        this.pending = null;
+    }
+
+    InputHandler.prototype.getPending = function() {
+        return this.pending;
+    };
+
+    InputHandler.prototype.reset = function() {
+        this.pending = null;
+        this.onPendingChange(null);
+    };
+
+    InputHandler.prototype.handleKey = function(key) {
+        if (key === "Escape") {
+            this.reset();
+            return;
+        }
+
+        if (this.pending) {
+            var cmd = this.pending;
+            this.pending = null;
+            this.onPendingChange(null);
+            this.onCommand(cmd, key);
+            return;
+        }
+
+        if (CHAR_ARG_CMDS[key] && this.isUnlocked(key)) {
+            this.pending = key;
+            this.onPendingChange(key);
+            return;
+        }
+
+        if ((SIMPLE_CMDS[key] || CHAR_ARG_CMDS[key]) && this.isUnlocked(key)) {
+            this.onCommand(key, null);
+            return;
+        }
+    };
+
+    ns.InputHandler = InputHandler;
+
+})(VG);
+var VG = window.VG || {};
+(function(ns) {
+    "use strict";
+
+    function World() {
+        this.buffer = null;
+        this.levelIndex = 0;
+        this.levelData = null;
+        this.entities = [];
+        this.coins = new Set();
+        this.keystones = new Set();
+        this.collectedKeys = [];
+        this.inventory = {};
+        this.coinsCollected = 0;
+        this.totalCoins = 0;
+        this.steps = 0;
+        this.par = 0;
+        this.keystrokeLimit = 0;
+        this.sectionSteps = 0;
+        this.won = false;
+        this.message = "";
+        this.messageType = "info";
+        this.dialogue = null;
+        this.stars = 0;
+    }
+
+    World.prototype.loadLevel = function(levelIndex, levelDefs) {
+        var level = levelDefs[levelIndex];
+        if (!level) {
+            this.won = true;
+            this.message = "ALL LEVELS COMPLETE! Total steps: " + this.steps;
+            return;
+        }
+
+        this.levelIndex = levelIndex;
+        this.levelData = level;
+        this.par = level.par || 0;
+        this.keystrokeLimit = level.keystrokeLimit || 0;
+        this.sectionSteps = 0;
+        this.coinsCollected = 0;
+        this.won = false;
+        this.dialogue = null;
+        this.collectedKeys = [];
+
+        var lines = level.map.map(function(row) { return row; });
+        var startRow = level.startRow || 0;
+        var startCol = level.startCol || 0;
+
+        for (var r = 0; r < lines.length; r++) {
+            var idx = lines[r].indexOf("@");
+            if (idx !== -1) {
+                startRow = r;
+                startCol = idx;
+                lines[r] = lines[r].substring(0, idx) + "." + lines[r].substring(idx + 1);
+            }
+        }
+
+        var walkableChars = level.walkableChars || ".Go@";
+        this.buffer = new ns.TextBuffer(lines, {
+            isWalkable: function(row, col, ch) {
+                return walkableChars.indexOf(ch) !== -1;
+            }
+        });
+        this.buffer.setCursor(startRow, startCol);
+
+        this.entities = [];
+        this.coins = new Set();
+        this.keystones = new Set();
+
+        if (level.coins) {
+            level.coins.forEach(function(pos) {
+                this.coins.add(pos[0] + "," + pos[1]);
+            }.bind(this));
+        }
+        this.totalCoins = this.coins.size;
+
+        if (level.keystones) {
+            level.keystones.forEach(function(ks) {
+                this.keystones.add(ks.row + "," + ks.col);
+                this.entities.push({
+                    type: "keystone", row: ks.row, col: ks.col,
+                    data: {command: ks.command, label: ks.label || ks.command}
+                });
+            }.bind(this));
+        }
+
+        if (level.npcs) {
+            level.npcs.forEach(function(npc) {
+                this.entities.push({
+                    type: "npc", row: npc.row, col: npc.col,
+                    data: {speaker: npc.speaker || "NPC", text: npc.text}
+                });
+            }.bind(this));
+        }
+
+        this.message = level.name || "Level " + (levelIndex + 1);
+        this.messageType = "info";
+    };
+
+    World.prototype.execCommand = function(cmdName, arg) {
+        if (this.won) return {moved: false};
+        if (this.dialogue) return {moved: false};
+        if (!this.isCommandUnlocked(cmdName)) {
+            return {moved: false, message: "Command not yet unlocked!", messageType: "warn"};
+        }
+        var moved = this.buffer.execCommand(cmdName, arg);
+        if (moved) {
+            this.steps++;
+            this.sectionSteps++;
+            this._checkTile();
+        }
+        if (this.keystrokeLimit > 0 && this.sectionSteps > this.keystrokeLimit) {
+            this.message = "Keystroke limit exceeded! Section reset.";
+            this.messageType = "warn";
+        }
+        return {moved: moved, message: this.message, messageType: this.messageType};
+    };
+
+    World.prototype.isCommandUnlocked = function(cmdName) {
+        if (cmdName === "h" || cmdName === "j" || cmdName === "k" || cmdName === "l") return true;
+        return !!this.inventory[cmdName];
+    };
+
+    World.prototype._checkTile = function() {
+        var r = this.buffer.cursorRow, c = this.buffer.cursorCol;
+        var key = r + "," + c;
+
+        if (this.coins.has(key)) {
+            this.coins.delete(key);
+            this.coinsCollected++;
+            this.message = "Coin collected! (" + this.coinsCollected + "/" + this.totalCoins + ")";
+            this.messageType = "good";
+        }
+
+        if (this.keystones.has(key)) {
+            this.keystones.delete(key);
+            var entity = this._findEntity("keystone", r, c);
+            if (entity) {
+                var cmd = entity.data.command;
+                this.inventory[cmd] = true;
+                this.collectedKeys.push(cmd);
+                this.message = "Keystone: " + entity.data.label + " unlocked!";
+                this.messageType = "good";
+                this._removeEntity(entity);
+            }
+        }
+
+        var npc = this._findEntity("npc", r, c);
+        if (npc) {
+            this.dialogue = {speaker: npc.data.speaker, text: npc.data.text};
+        }
+
+        var ch = this.buffer.charAt(r, c);
+        if (ch === "G") {
+            if (this.coins.size === 0 && this.keystones.size === 0) {
+                this.message = "Level complete!";
+                this.messageType = "good";
+                this._calcStars();
+                this.won = true;
+            } else {
+                var remaining = [];
+                if (this.coins.size > 0) remaining.push(this.coins.size + " coins");
+                if (this.keystones.size > 0) remaining.push(this.keystones.size + " keystones");
+                this.message = "Collect all items first! (" + remaining.join(", ") + " remaining)";
+                this.messageType = "warn";
+            }
+        }
+    };
+
+    World.prototype._findEntity = function(type, row, col) {
+        for (var i = 0; i < this.entities.length; i++) {
+            if (this.entities[i].type === type && this.entities[i].row === row && this.entities[i].col === col)
+                return this.entities[i];
+        }
+        return null;
+    };
+
+    World.prototype._removeEntity = function(entity) {
+        var idx = this.entities.indexOf(entity);
+        if (idx !== -1) this.entities.splice(idx, 1);
+    };
+
+    World.prototype.dismissDialogue = function() { this.dialogue = null; };
+
+    World.prototype._calcStars = function() {
+        if (this.par <= 0) { this.stars = 1; return; }
+        if (this.steps <= this.par) this.stars = 3;
+        else if (this.steps <= this.par * 1.5) this.stars = 2;
+        else this.stars = 1;
+    };
+
+    World.prototype.getState = function() {
+        return {
+            level: this.levelIndex,
+            playerRow: this.buffer ? this.buffer.cursorRow : 0,
+            playerCol: this.buffer ? this.buffer.cursorCol : 0,
+            steps: this.steps, coins: Array.from(this.coins),
+            coinsCollected: this.coinsCollected, totalCoins: this.totalCoins,
+            inventory: Object.keys(this.inventory), message: this.message,
+            won: this.won, stars: this.stars, par: this.par
+        };
+    };
+
+    ns.World = World;
+
+})(VG);
+var VG = window.VG || {};
+(function(ns) {
+    "use strict";
+
+    function Renderer(canvas) {
+        this.canvas = canvas;
+        this.ctx = canvas.getContext("2d");
+        this.animFrame = 0;
+    }
+
+    Renderer.prototype.tick = function() {
+        this.animFrame++;
+    };
+
+    // --- Seeded random for deterministic tile variation ---
+
+    Renderer.prototype._seededRand = function(x, y) {
+        var h = (x * 374761393 + y * 668265263 + 1013904223) | 0;
+        h = ((h ^ (h >> 13)) * 1274126177) | 0;
+        return (h & 0x7fffffff) / 0x7fffffff;
+    };
+
+    // --- Tile renderers ---
+
+    Renderer.prototype.drawWall = function(x, y, row, col) {
+        var ctx = this.ctx;
+        var C = ns.COLORS;
+        var ts = ns.TILE_SIZE;
+
+        ctx.fillStyle = C.wall;
+        ctx.fillRect(x, y, ts, ts);
+
+        ctx.fillStyle = C.wallLight;
+        ctx.fillRect(x, y, ts, 3);
+        ctx.fillRect(x, y, 3, ts);
+
+        ctx.fillStyle = C.wallDark;
+        ctx.fillRect(x, y + ts - 3, ts, 3);
+        ctx.fillRect(x + ts - 3, y, 3, ts);
+
+        ctx.strokeStyle = C.wallLine;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + 1, y + ts / 2);
+        ctx.lineTo(x + ts - 1, y + ts / 2);
+        var offset = (row % 2) * (ts / 2);
+        for (var vx = offset; vx < ts; vx += ts / 2) {
+            if (vx > 0 && vx < ts) {
+                ctx.moveTo(x + vx, y + 1);
+                ctx.lineTo(x + vx, y + ts / 2);
+            }
+        }
+        for (var vx2 = (offset + ts / 4) % (ts / 2); vx2 < ts; vx2 += ts / 2) {
+            if (vx2 > 0 && vx2 < ts) {
+                ctx.moveTo(x + vx2, y + ts / 2);
+                ctx.lineTo(x + vx2, y + ts - 1);
+            }
+        }
+        ctx.stroke();
+    };
+
+    Renderer.prototype.drawFloor = function(x, y, row, col) {
+        var ctx = this.ctx;
+        var C = ns.COLORS;
+        var ts = ns.TILE_SIZE;
+        var r = this._seededRand(row, col);
+
+        ctx.fillStyle = r > 0.5 ? C.grass : C.grassAlt;
+        ctx.fillRect(x, y, ts, ts);
+
+        ctx.fillStyle = C.grassLight;
+        var count = 2 + Math.floor(r * 3);
+        for (var i = 0; i < count; i++) {
+            var gx = x + ((i * 13 + row * 7 + col * 11) % (ts - 4)) + 2;
+            var gy = y + ((i * 17 + row * 3 + col * 19) % (ts - 6)) + 2;
+            ctx.fillRect(gx, gy, 2, 4);
+        }
+
+        ctx.strokeStyle = "rgba(0,0,0,0.08)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, ts - 1, ts - 1);
+    };
+
+    Renderer.prototype.drawVoid = function(x, y) {
+        var ctx = this.ctx;
+        var C = ns.COLORS;
+        var ts = ns.TILE_SIZE;
+
+        ctx.fillStyle = C.void;
+        ctx.fillRect(x, y, ts, ts);
+
+        ctx.strokeStyle = C.voidGrid;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, ts - 1, ts - 1);
+    };
+
+    Renderer.prototype.drawTextTile = function(x, y, ch, highlighted) {
+        var ctx = this.ctx;
+        var C = ns.COLORS;
+        var ts = ns.TILE_SIZE;
+
+        ctx.fillStyle = C.textBg;
+        ctx.fillRect(x, y, ts, ts);
+
+        ctx.font = ns.FONT;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = highlighted ? C.textCharHl : C.textChar;
+        ctx.fillText(ch, x + ts / 2, y + ts / 2 + 1);
+    };
+
+    Renderer.prototype.drawPlayer = function(x, y) {
+        var ctx = this.ctx;
+        var C = ns.COLORS;
+        var ts = ns.TILE_SIZE;
+        var cx = x + ts / 2;
+        var cy = y + ts / 2;
+
+        var pulse = 0.7 + 0.3 * Math.sin(this.animFrame * 0.3);
+        ctx.fillStyle = "rgba(240, 192, 64, " + (0.25 * pulse) + ")";
+        ctx.fillRect(x + 2, y + 2, ts - 4, ts - 4);
+        ctx.strokeStyle = "rgba(240, 192, 64, " + (0.8 * pulse) + ")";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 2, y + 2, ts - 4, ts - 4);
+
+        ctx.fillStyle = C.playerBody;
+        ctx.fillRect(cx - 6, cy - 2, 12, 14);
+
+        ctx.fillStyle = C.playerSkin;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 6, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = C.playerEye;
+        ctx.fillRect(cx - 3, cy - 7, 2, 2);
+        ctx.fillRect(cx + 1, cy - 7, 2, 2);
+
+        ctx.fillStyle = "#4a7a3a";
+        ctx.fillRect(cx - 8, cy - 13, 16, 4);
+        ctx.fillRect(cx - 5, cy - 16, 10, 4);
+    };
+
+    Renderer.prototype.drawCoin = function(x, y, row, col) {
+        var ctx = this.ctx;
+        var C = ns.COLORS;
+        var ts = ns.TILE_SIZE;
+        var cx = x + ts / 2;
+        var cy = y + ts / 2;
+
+        var bounce = Math.sin(this.animFrame * 0.15 + row * 2 + col * 3) * 3;
+
+        ctx.fillStyle = "rgba(0,0,0,0.2)";
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 10, 8, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        var coinY = cy + bounce - 2;
+        ctx.fillStyle = C.coin;
+        ctx.beginPath();
+        ctx.arc(cx, coinY, 9, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = C.coinShadow;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, coinY, 6, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = C.coinShine;
+        ctx.beginPath();
+        ctx.arc(cx - 2, coinY - 3, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = C.coinShadow;
+        ctx.font = "bold 10px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("$", cx + 0.5, coinY + 1);
+    };
+
+    Renderer.prototype.drawPortal = function(x, y) {
+        var ctx = this.ctx;
+        var C = ns.COLORS;
+        var ts = ns.TILE_SIZE;
+        var cx = x + ts / 2;
+        var cy = y + ts / 2;
+
+        var glow = 0.4 + 0.3 * Math.sin(this.animFrame * 0.1);
+        ctx.fillStyle = "rgba(68, 136, 255, " + (glow * 0.3) + ")";
+        ctx.fillRect(x - 2, y - 2, ts + 4, ts + 4);
+
+        ctx.fillStyle = C.portalDark;
+        ctx.fillRect(x + 4, y + 4, ts - 8, ts - 8);
+
+        ctx.fillStyle = C.portal;
+        ctx.fillRect(x + 8, y + 8, ts - 16, ts - 16);
+
+        ctx.strokeStyle = C.portalGlow;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        var angle = this.animFrame * 0.08;
+        ctx.arc(cx, cy, 8, angle, angle + Math.PI * 1.2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8, angle + Math.PI, angle + Math.PI * 2.2);
+        ctx.stroke();
+
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 14px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("G", cx, cy + 1);
+    };
+
+    Renderer.prototype.drawKeystone = function(x, y, label) {
+        var ctx = this.ctx;
+        var C = ns.COLORS;
+        var ts = ns.TILE_SIZE;
+        var cx = x + ts / 2;
+        var cy = y + ts / 2;
+
+        var bounce = Math.sin(this.animFrame * 0.12) * 3;
+        var ky = cy + bounce;
+
+        // Glow
+        var glow = 0.5 + 0.3 * Math.sin(this.animFrame * 0.15);
+        ctx.fillStyle = "rgba(68, 221, 255, " + (glow * 0.2) + ")";
+        ctx.fillRect(x + 2, y + 2, ts - 4, ts - 4);
+
+        // Key body
+        ctx.fillStyle = C.keystone;
+        ctx.beginPath();
+        ctx.arc(cx - 2, ky - 2, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = C.keystone;
+        ctx.fillRect(cx + 1, ky - 3, 8, 4);
+        ctx.fillRect(cx + 5, ky + 1, 3, 3);
+        ctx.fillRect(cx + 8, ky + 1, 3, 3);
+
+        // Glow ring
+        ctx.strokeStyle = C.keystoneGlow;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx - 2, ky - 2, 8, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Label
+        ctx.fillStyle = C.keystoneGlow;
+        ctx.font = "bold 9px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, cx + 2, ky + 10);
+    };
+
+    Renderer.prototype.drawNPC = function(x, y) {
+        var ctx = this.ctx;
+        var C = ns.COLORS;
+        var ts = ns.TILE_SIZE;
+        var cx = x + ts / 2;
+        var cy = y + ts / 2;
+
+        // Body
+        ctx.fillStyle = C.npc;
+        ctx.fillRect(cx - 6, cy - 2, 12, 12);
+
+        // Head
+        ctx.fillStyle = C.npcSkin;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 6, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Eyes
+        ctx.fillStyle = "#222";
+        ctx.fillRect(cx - 3, cy - 7, 2, 2);
+        ctx.fillRect(cx + 1, cy - 7, 2, 2);
+
+        // Exclamation mark
+        var pulse = Math.abs(Math.sin(this.animFrame * 0.1));
+        ctx.fillStyle = "rgba(255, 220, 0, " + (0.6 + 0.4 * pulse) + ")";
+        ctx.font = "bold 14px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("!", cx, cy - 16);
+    };
+
+    Renderer.prototype.drawBush = function(x, y, row, col) {
+        var ctx = this.ctx;
+        var C = ns.COLORS;
+        var ts = ns.TILE_SIZE;
+        var r = this._seededRand(row + 100, col + 100);
+
+        // Floor beneath
+        this.drawFloor(x, y, row, col);
+
+        // Bush blobs
+        var cx = x + ts / 2;
+        var cy = y + ts / 2;
+        ctx.fillStyle = C.bush;
+        ctx.beginPath();
+        ctx.arc(cx, cy + 4, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx - 7, cy + 2, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx + 7, cy + 2, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx + (r > 0.5 ? 2 : -2), cy - 4, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = C.bushLight;
+        ctx.beginPath();
+        ctx.arc(cx - 2, cy - 2, 5, 0, Math.PI * 2);
+        ctx.fill();
+    };
+
+    // --- Main render ---
+
+    Renderer.prototype.render = function(world) {
+        if (!world || !world.buffer) return;
+
+        var ctx = this.ctx;
+        var C = ns.COLORS;
+        var ts = ns.TILE_SIZE;
+        var lines = world.buffer.lines;
+        var rows = lines.length;
+        var cols = 0;
+        for (var ri = 0; ri < rows; ri++) {
+            if (lines[ri].length > cols) cols = lines[ri].length;
+        }
+
+        var mapW = cols * ts;
+        var mapH = rows * ts;
+        this.canvas.width = mapW;
+        this.canvas.height = mapH;
+
+        ctx.fillStyle = C.void;
+        ctx.fillRect(0, 0, mapW, mapH);
+
+        var textTerrain = world.levelData && world.levelData.textTerrain;
+        var playerRow = world.buffer.cursorRow;
+        var playerCol = world.buffer.cursorCol;
+
+        for (var r = 0; r < rows; r++) {
+            for (var c = 0; c < lines[r].length; c++) {
+                var x = c * ts;
+                var y = r * ts;
+                var ch = lines[r][c];
+
+                if (ch === "#") {
+                    this.drawWall(x, y, r, c);
+                } else if (textTerrain) {
+                    if (ch === " ") {
+                        this.drawVoid(x, y);
+                    } else if (ch === "G") {
+                        this.drawFloor(x, y, r, c);
+                        this.drawPortal(x, y);
+                    } else {
+                        var highlighted = (r === playerRow && c === playerCol);
+                        this.drawTextTile(x, y, ch, highlighted);
+                    }
+                } else {
+                    this.drawFloor(x, y, r, c);
+                    if (ch === "G") {
+                        this.drawPortal(x, y);
+                    }
+                }
+            }
+        }
+
+        // Draw coins
+        world.coins.forEach(function(key) {
+            var parts = key.split(",");
+            var cr = parseInt(parts[0], 10);
+            var cc = parseInt(parts[1], 10);
+            this.drawCoin(cc * ts, cr * ts, cr, cc);
+        }.bind(this));
+
+        // Draw entities
+        world.entities.forEach(function(entity) {
+            var ex = entity.col * ts;
+            var ey = entity.row * ts;
+            if (entity.type === "keystone") {
+                this.drawKeystone(ex, ey, entity.data.label);
+            } else if (entity.type === "npc") {
+                this.drawNPC(ex, ey);
+            } else if (entity.type === "bush") {
+                this.drawBush(ex, ey, entity.row, entity.col);
+            }
+        }.bind(this));
+
+        // Draw player last (on top)
+        var px = playerCol * ts;
+        var py = playerRow * ts;
+        this.drawPlayer(px, py);
+    };
+
+    ns.Renderer = Renderer;
+
+})(VG);
+var VG = window.VG || {};
+(function(ns) {
+    "use strict";
+
+    function UI() {
+        this._els = {};
+    }
+
+    UI.prototype.init = function() {
+        var e = this._els;
+        e.statusLine     = document.getElementById("status-line");
+        e.modeIndicator  = document.getElementById("mode-indicator");
+        e.message        = document.getElementById("message");
+        e.fileInfo       = document.getElementById("file-info");
+        e.inputDisplay   = document.getElementById("input-display");
+        e.inventoryBar   = document.getElementById("inventory-bar");
+        e.dialogueOverlay = document.getElementById("dialogue-overlay");
+        e.dialogueSpeaker = document.getElementById("dialogue-speaker");
+        e.dialogueText    = document.getElementById("dialogue-text");
+        // Hidden agent elements
+        e.agentStatus    = document.getElementById("status");
+        e.agentMap       = document.getElementById("map");
+        e.agentMapText   = document.getElementById("map-text");
+    };
+
+    UI.prototype.update = function(world) {
+        var e = this._els;
+
+        // Status line
+        if (e.statusLine) {
+            e.statusLine.textContent = " " + (world.levelData ? world.levelData.name : "Level " + (world.levelIndex + 1)) +
+                " | Steps: " + world.steps +
+                " | Par: " + (world.par || "-") +
+                " | Coins: " + world.coinsCollected + "/" + world.totalCoins;
+        }
+
+        // Mode indicator
+        if (e.modeIndicator) {
+            if (world.won) {
+                var stars = "";
+                for (var i = 0; i < 3; i++) {
+                    stars += i < world.stars ? "\u2605" : "\u2606";
+                }
+                e.modeIndicator.textContent = "-- VICTORY " + stars + " --";
+            } else if (world.dialogue) {
+                e.modeIndicator.textContent = "-- DIALOGUE --";
+            } else {
+                e.modeIndicator.textContent = "-- NORMAL --";
+            }
+        }
+
+        // Message with type class
+        if (e.message) {
+            e.message.textContent = world.message || "";
+            e.message.className = world.messageType === "warn" ? "msg-warn"
+                : world.messageType === "good" ? "msg-good" : "";
+        }
+
+        // Cursor position
+        if (e.fileInfo && world.buffer) {
+            e.fileInfo.textContent = "vim-game.txt [" +
+                (world.buffer.cursorRow + 1) + "," + (world.buffer.cursorCol + 1) + "]";
+        }
+
+        // Inventory bar
+        if (e.inventoryBar) {
+            this._renderInventory(world.inventory);
+        }
+
+        // Dialogue overlay
+        if (e.dialogueOverlay) {
+            if (world.dialogue) {
+                e.dialogueOverlay.style.display = "flex";
+                if (e.dialogueSpeaker) e.dialogueSpeaker.textContent = world.dialogue.speaker || "";
+                if (e.dialogueText) e.dialogueText.textContent = world.dialogue.text || "";
+            } else {
+                e.dialogueOverlay.style.display = "none";
+            }
+        }
+
+        // Hidden agent elements
+        this._updateAgentElements(world);
+    };
+
+    UI.prototype.showPending = function(pending) {
+        var e = this._els;
+        if (e.inputDisplay) {
+            e.inputDisplay.textContent = pending ? (pending + "_") : "";
+        }
+    };
+
+    UI.prototype._updateAgentElements = function(world) {
+        var e = this._els;
+        if (!world || !world.buffer) return;
+
+        if (e.agentStatus) {
+            e.agentStatus.textContent = "Level: " + (world.levelIndex + 1) +
+                " | Steps: " + world.steps +
+                " | Coins: " + world.coinsCollected + "/" + world.totalCoins +
+                " | Won: " + world.won;
+        }
+
+        if (e.agentMapText) {
+            var lines = world.buffer.lines;
+            var display = "";
+            for (var r = 0; r < lines.length; r++) {
+                for (var c = 0; c < lines[r].length; c++) {
+                    if (r === world.buffer.cursorRow && c === world.buffer.cursorCol) {
+                        display += "@";
+                    } else if (world.coins.has(r + "," + c)) {
+                        display += "o";
+                    } else {
+                        display += lines[r][c];
+                    }
+                }
+                display += "\n";
+            }
+            e.agentMapText.textContent = display.trimEnd();
+        }
+    };
+
+    UI.prototype._renderInventory = function(inventory) {
+        var e = this._els;
+        if (!e.inventoryBar) return;
+
+        // Clear existing children safely
+        while (e.inventoryBar.firstChild) {
+            e.inventoryBar.removeChild(e.inventoryBar.firstChild);
+        }
+
+        var keys = Object.keys(inventory);
+        if (keys.length === 0) {
+            var empty = document.createElement("span");
+            empty.className = "inv-empty";
+            empty.textContent = "no keys";
+            e.inventoryBar.appendChild(empty);
+            return;
+        }
+
+        keys.forEach(function(key) {
+            var span = document.createElement("span");
+            span.className = "inv-key";
+            span.textContent = key;
+            e.inventoryBar.appendChild(span);
+        });
+    };
+
+    ns.UI = UI;
+
+})(VG);
+var VG = window.VG || {};
+(function(ns) {
+    "use strict";
+
+    ns.LEVELS = [
+
+        // =====================================================
+        // Level 1: Hello, World
+        // Wall maze. hjkl only. Collect keystones to learn.
+        // =====================================================
+        {
+            name: "Hello, World",
+            par: 30,
+            keystrokeLimit: 0,
+            walkableChars: ".Go@",
+            map: [
+                "##############",
+                "#@...........#",
+                "#.####.####..#",
+                "#.#....#.....#",
+                "#.#.##.#.###.#",
+                "#...##...#...#",
+                "#.#####..#.#.#",
+                "#........#.#.#",
+                "#.######.#...#",
+                "#........###.#",
+                "#.####.......#",
+                "#......#####.#",
+                "#.###.......G#",
+                "##############"
+            ],
+            coins: [
+                [1, 5],
+                [3, 4],
+                [5, 8],
+                [7, 3],
+                [10, 7]
+            ],
+            keystones: [
+                {row: 2, col: 6, command: "h", label: "h"},
+                {row: 4, col: 5, command: "j", label: "j"},
+                {row: 6, col: 3, command: "k", label: "k"},
+                {row: 9, col: 5, command: "l", label: "l"}
+            ],
+            npcs: [
+                {
+                    row: 11, col: 7,
+                    speaker: "The Archivist",
+                    text: "Welcome to the Buffer Wars, young cursor. The hjkl keys are your compass in this world. Seek the keystones to unlock your movement, then find the portal (G) to escape. Collect every coin and keystone — the portal will not open otherwise."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 2: Word by Word
+        // Text-as-terrain. w/e/b movement. Spaces = void.
+        // =====================================================
+        {
+            name: "Word by Word",
+            par: 20,
+            keystrokeLimit: 0,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go@._",
+            map: [
+                "the quick brown fox",
+                "   jumps over the  ",
+                "   lazy dog and    ",
+                "   runs to the end G"
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0, 4],
+                [0, 10],
+                [1, 3],
+                [2, 3],
+                [3, 3]
+            ],
+            keystones: [
+                {row: 0, col: 14, command: "w", label: "w"},
+                {row: 1, col: 10, command: "e", label: "e"},
+                {row: 2, col: 8, command: "b", label: "b"}
+            ],
+            npcs: [
+                {
+                    row: 3, col: 7,
+                    speaker: "The Lexer",
+                    text: "Words are islands in the void. Use 'w' to jump to the next word, 'e' to reach the end of a word, and 'b' to step back. The spaces between words? You cannot stand there. Navigate carefully."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 3: WORDS vs words
+        // Punctuation-heavy. W/E/B (WORD) movement.
+        // =====================================================
+        {
+            name: "WORDS vs words",
+            par: 18,
+            keystrokeLimit: 0,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go@._:[]!/.-",
+            map: [
+                "foo.bar baz-qux    ",
+                "http://example.com ",
+                "arr[idx] obj.fn()  ",
+                "x=1 y=2 z=3 end   G"
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0, 4],
+                [1, 5],
+                [2, 4],
+                [3, 4],
+                [3, 8]
+            ],
+            keystones: [
+                {row: 0, col: 11, command: "W", label: "W"},
+                {row: 1, col: 14, command: "E", label: "E"},
+                {row: 2, col: 9, command: "B", label: "B"}
+            ],
+            npcs: [
+                {
+                    row: 3, col: 12,
+                    speaker: "The Punctuator",
+                    text: "Lowercase w/e/b see punctuation as word boundaries. But UPPERCASE W/E/B only care about whitespace. 'foo.bar' is three words — or one WORD. Choose your motion wisely when navigating code."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 4: Line Discipline
+        // Long lines. 0/^/$ motions. Soft keystroke limit.
+        // =====================================================
+        {
+            name: "Line Discipline",
+            par: 12,
+            keystrokeLimit: 30,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go@._ ",
+            map: [
+                "    the beginning of a very long line of text here",
+                "    another line with indentation at the start here",
+                "    final line ends at the goal position right here G"
+            ],
+            startRow: 0,
+            startCol: 4,
+            coins: [
+                [0, 20],
+                [0, 35],
+                [1, 20],
+                [1, 35],
+                [2, 20]
+            ],
+            keystones: [
+                {row: 0, col: 48, command: "0", label: "0"},
+                {row: 1, col: 4,  command: "^", label: "^"},
+                {row: 2, col: 10, command: "$", label: "$"}
+            ],
+            npcs: [
+                {
+                    row: 1, col: 44,
+                    speaker: "The Lineskeeper",
+                    text: "Long lines demand efficiency. '0' jumps to column zero. '^' lands on the first non-blank character. '$' leaps to the line's end. hjkl alone is too slow — master line motions to stay within the keystroke limit."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 5: Search and Destroy
+        // Dense repeated chars. f/F/t/T/;/, inline search.
+        // =====================================================
+        {
+            name: "Search and Destroy",
+            par: 16,
+            keystrokeLimit: 24,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go@._!;,",
+            map: [
+                "aababcabcdabcde",
+                "xyzxyzxyzxyzxyz",
+                "foobarfoobarbaz",
+                "end.of.line.hereG"
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0, 7],
+                [1, 3],
+                [1, 9],
+                [2, 3],
+                [2, 10]
+            ],
+            keystones: [
+                {row: 0, col: 5,  command: "f", label: "f"},
+                {row: 1, col: 6,  command: "F", label: "F"},
+                {row: 2, col: 6,  command: "t", label: "t"},
+                {row: 3, col: 3,  command: "T", label: "T"},
+                {row: 0, col: 12, command: ";", label: ";"},
+                {row: 1, col: 12, command: ",", label: ","}
+            ],
+            npcs: [
+                {
+                    row: 2, col: 13,
+                    speaker: "The Hunter",
+                    text: "When you need to jump to a specific character on this line, use 'f{char}' to land on it, or 't{char}' to land just before it. 'F' and 'T' go backwards. Once you've found your target, ';' repeats the search and ',' reverses it. Hunt efficiently."
+                }
+            ]
+        }
+
+    ];
+
+})(VG);
+var VG = window.VG || {};
+(function(ns) {
+    "use strict";
+
+    var world, renderer, ui, input;
+    var animTimer = null;
+
+    function init() {
+        var canvas = document.getElementById("game-canvas");
+        if (!canvas) return;
+
+        world = new ns.World();
+        renderer = new ns.Renderer(canvas);
+        ui = new ns.UI();
+        ui.init();
+
+        input = new ns.InputHandler({
+            onCommand: function(cmd, arg) {
+                if (world.dialogue) {
+                    world.dismissDialogue();
+                    ui.update(world);
+                    return;
+                }
+                world.execCommand(cmd, arg);
+                renderer.render(world);
+                ui.update(world);
+
+                if (world.won && world.levelIndex < ns.LEVELS.length - 1) {
+                    setTimeout(function() {
+                        world.loadLevel(world.levelIndex + 1, ns.LEVELS);
+                        var level = ns.LEVELS[world.levelIndex];
+                        if (level && level.startRow !== undefined) {
+                            world.buffer.setCursor(level.startRow, level.startCol || 0);
+                        }
+                        renderer.render(world);
+                        ui.update(world);
+                    }, 800);
+                }
+            },
+            isUnlocked: function(cmd) {
+                return world.isCommandUnlocked(cmd);
+            },
+            onPendingChange: function(pending) {
+                ui.showPending(pending);
+            }
+        });
+
+        world.loadLevel(0, ns.LEVELS);
+        var firstLevel = ns.LEVELS[0];
+        if (firstLevel && firstLevel.startRow !== undefined) {
+            world.buffer.setCursor(firstLevel.startRow, firstLevel.startCol || 0);
+        }
+
+        renderer.render(world);
+        ui.update(world);
+
+        document.addEventListener("keydown", function(e) {
+            var key = e.key;
+            if (key.length === 1) {
+                e.preventDefault();
+                input.handleKey(key);
+            } else if (key === "Escape") {
+                e.preventDefault();
+                if (world.dialogue) {
+                    world.dismissDialogue();
+                    ui.update(world);
+                } else {
+                    input.handleKey("Escape");
+                }
+            }
+        });
+
+        animTimer = setInterval(function() {
+            renderer.tick();
+            renderer.render(world);
+        }, ns.ANIM_FRAME_MS);
+    }
+
+    window.VimGame = {
+        getState: function() { return world ? world.getState() : {}; },
+        execCommand: function(cmd, arg) {
+            if (!world) return false;
+            var result = world.execCommand(cmd, arg);
+            renderer.render(world);
+            ui.update(world);
+            return result.moved;
+        },
+        reset: function(levelIndex) {
+            if (!world) return;
+            world.steps = 0;
+            world.loadLevel(levelIndex || 0, ns.LEVELS);
+            var level = ns.LEVELS[levelIndex || 0];
+            if (level && level.startRow !== undefined) {
+                world.buffer.setCursor(level.startRow, level.startCol || 0);
+            }
+            renderer.render(world);
+            ui.update(world);
+        }
+    };
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+    } else {
+        init();
+    }
+})(VG);
+
+})();
+</script>
+</body>
+</html>
