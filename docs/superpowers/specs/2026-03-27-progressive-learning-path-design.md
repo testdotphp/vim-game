@@ -536,7 +536,21 @@ Your mission: traverse the buffers, collect the keystones, master the Vim arts, 
 
 ---
 
-## 6. Technical Considerations
+## 6. Packaging
+
+**Single-file HTML.** The entire game — HTML, CSS, JS, level data, pixel art — ships as one `.html` file. No build step, no dependencies, no server.
+
+- All rendering is canvas-based (no external images or fonts required)
+- CSS and JS inlined into the HTML file
+- Level data defined as JS objects within the script
+- Open directly in any browser (`file://` or hosted)
+- Shareable as a single file (email, link, USB)
+- Development uses separate files (`game/index.html`, `game/style.css`, `game/game.js`); a build script concatenates them into `vim-game.html` for distribution
+- Target size: under 500KB (pure code, no assets)
+
+---
+
+## 7. Technical Considerations
 
 ### Game Engine Requirements
 - The current game.js must be extended to support:
