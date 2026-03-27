@@ -5,45 +5,140 @@
 }
 
 body {
-    background: #1a1a2e;
+    background: #111122;
     color: #e0e0e0;
     font-family: 'Courier New', monospace;
     display: flex;
-    justify-content: center;
+    flex-direction: column;
     align-items: center;
     min-height: 100vh;
+    padding-top: 20px;
 }
 
-#game-container {
-    text-align: center;
+h1 {
+    font-size: 28px;
+    color: #88cc66;
+    text-shadow: 0 0 10px rgba(136, 204, 102, 0.3);
+    margin-bottom: 4px;
+    letter-spacing: 3px;
 }
 
-#status {
-    font-size: 18px;
-    margin-bottom: 10px;
-    color: #00ff88;
+.subtitle {
+    font-size: 12px;
+    color: #555;
+    margin-bottom: 12px;
 }
 
-#map {
-    font-size: 20px;
-    line-height: 1.2;
-    letter-spacing: 2px;
-    background: #16213e;
-    padding: 20px;
-    border: 2px solid #0f3460;
-    border-radius: 8px;
-    display: inline-block;
-    white-space: pre;
+/* Game canvas wrapper */
+#game-area {
+    position: relative;
+    border: 3px solid #2a2a4e;
+    border-radius: 4px;
+    box-shadow:
+        0 0 20px rgba(68, 136, 255, 0.1),
+        inset 0 0 10px rgba(0, 0, 0, 0.5);
+    background: #111122;
+}
+
+#game-canvas {
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+}
+
+/* Vim-like status bar */
+#vim-statusbar {
+    width: 100%;
+    background: #1a1a2e;
+    border-top: 1px solid #2a2a4e;
+    padding: 0;
+    font-family: 'Courier New', monospace;
+    font-size: 14px;
+}
+
+#status-row-1 {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 8px;
+    background: #222244;
+}
+
+#mode-indicator {
+    color: #f0c040;
+    font-weight: bold;
+}
+
+#status-line {
+    color: #88cc66;
+}
+
+#status-row-2 {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 8px;
 }
 
 #message {
-    font-size: 16px;
-    margin-top: 10px;
-    color: #e94560;
-    min-height: 24px;
+    color: #888;
+    flex: 1;
 }
 
-.player { color: #00ff88; }
-.wall { color: #555; }
-.goal { color: #ffd700; }
-.coin { color: #ff6b6b; }
+#message.msg-good {
+    color: #00ff88;
+}
+
+#message.msg-warn {
+    color: #e94560;
+}
+
+#file-info {
+    color: #666;
+}
+
+/* Key hints below the game */
+#key-hints {
+    margin-top: 16px;
+    display: flex;
+    gap: 20px;
+    font-size: 14px;
+}
+
+.key-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #555;
+}
+
+.key-badge {
+    display: inline-block;
+    background: #2a2a4e;
+    color: #88cc66;
+    border: 1px solid #3a3a5e;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-weight: bold;
+    font-size: 13px;
+    min-width: 24px;
+    text-align: center;
+}
+
+/* Hidden text map for agent DOM extraction */
+#map-text {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+/* Alias for agent compat: status maps to status-line */
+#status {
+    position: absolute;
+    left: -9999px;
+}
+
+#map {
+    position: absolute;
+    left: -9999px;
+}

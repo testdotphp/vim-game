@@ -1,5 +1,6 @@
 """Agent controller — the main decision loop."""
 
+import hashlib
 import random
 import time
 from dataclasses import dataclass, field
@@ -63,8 +64,9 @@ class AgentController:
             record = self._record(observation, decision)
             result.records.append(record)
 
-            # 5. Check for loops
-            if self._check_loop(observation.screen_hash):
+            # 5. Check for loops (use text hash — immune to animation)
+            text_hash = hashlib.sha256(observation.visible_text.encode()).hexdigest()
+            if self._check_loop(text_hash):
                 if self._enable_exploration_fallback:
                     decision = self._exploration_override(decision)
                     self._execute(decision)

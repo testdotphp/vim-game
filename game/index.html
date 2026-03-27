@@ -7,15 +7,35 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div id="game-container">
-        <h1>Vim Game</h1>
-        <div id="status">Level: 1 | Steps: 0 | Coins: 0/0</div>
-        <div id="map"></div>
-        <div id="message"></div>
-        <div id="controls">
-            <p style="color: #666; margin-top: 15px;">h=left  j=down  k=up  l=right</p>
+    <h1>VIM GAME</h1>
+    <p class="subtitle">A Vim movement adventure</p>
+
+    <div id="game-area">
+        <canvas id="game-canvas" width="400" height="360"></canvas>
+        <div id="vim-statusbar">
+            <div id="status-row-1">
+                <span id="mode-indicator">-- NORMAL --</span>
+                <span id="status-line">Level 1 | Steps: 0 | Coins: 0/0</span>
+            </div>
+            <div id="status-row-2">
+                <span id="message"></span>
+                <span id="file-info">vim-game.txt [1,1]</span>
+            </div>
         </div>
     </div>
+
+    <div id="key-hints">
+        <div class="key-hint"><span class="key-badge">h</span> left</div>
+        <div class="key-hint"><span class="key-badge">j</span> down</div>
+        <div class="key-hint"><span class="key-badge">k</span> up</div>
+        <div class="key-hint"><span class="key-badge">l</span> right</div>
+    </div>
+
+    <!-- Hidden elements for agent DOM text extraction -->
+    <div id="status" aria-hidden="true">Level: 1 | Steps: 0 | Coins: 0/0</div>
+    <div id="map" aria-hidden="true"></div>
+    <div id="map-text" aria-hidden="true"></div>
+
     <script src="game.js"></script>
 </body>
 </html>
