@@ -220,6 +220,99 @@
         assert(handler.getPending() === null, "input: pending cleared after Escape");
 
         // =============================================
+        // Task 7: World integration tests
+        // =============================================
+
+        var testLevel = {
+            name: "Test", par: 10, keystrokeLimit: 0,
+            map: ["######", "#@...#", "#....#", "#...G#", "######"],
+            walkableChars: ".Go@",
+            coins: [[2, 2]],
+            keystones: [{row: 1, col: 3, command: "w", label: "w"}],
+            npcs: []
+        };
+
+        var w = new VG.World();
+        w.loadLevel(0, [testLevel]);
+
+        assert(w.buffer.cursorRow === 1, "world: player starts at row 1");
+        assert(w.buffer.cursorCol === 1, "world: player starts at col 1");
+        assert(w.totalCoins === 1, "world: 1 coin");
+        assert(w.keystones.size === 1, "world: 1 keystone");
+
+        w.execCommand("l");
+        assert(w.buffer.cursorCol === 2, "world: l moves to col 2");
+        assert(w.steps === 1, "world: 1 step");
+
+        var wResult = w.execCommand("w");
+        assert(!wResult.moved, "world: w blocked, not unlocked");
+
+        w.execCommand("l");
+        assert(w.inventory["w"] === true, "world: w keystone collected");
+
+        w.execCommand("j");
+        w.execCommand("h");
+        assert(w.coinsCollected === 1, "world: coin collected");
+
+        w.execCommand("l");
+        w.execCommand("j");
+        w.execCommand("l");
+        assert(w.won === true, "world: level complete");
+        assert(w.stars > 0, "world: stars awarded");
+
+        // Test star calculation
+        var starLevel = {
+            name: "Stars", par: 5, keystrokeLimit: 0,
+            map: ["####", "#@G#", "####"],
+            walkableChars: ".Go@",
+            coins: [], keystones: [], npcs: []
+        };
+
+        var wStar = new VG.World();
+        wStar.loadLevel(0, [starLevel]);
+        wStar.execCommand("l");
+        wStar.execCommand("l");
+        assert(wStar.won === true, "world stars: portal reached");
+        assert(wStar.stars === 3, "world stars: 2 steps <= par 5 => 3 stars, got=" + wStar.stars);
+
+        var wStar2 = new VG.World();
+        wStar2.loadLevel(0, [starLevel]);
+        // 7 steps (within 1.5x of par=5 is 7.5)
+        wStar2.buffer.setCursor(0, 1);
+        wStar2.steps = 7;
+        wStar2._calcStars();
+        assert(wStar2.stars === 2, "world stars: 7 steps at par 5 => 2 stars, got=" + wStar2.stars);
+
+        var wStar3 = new VG.World();
+        wStar3.loadLevel(0, [starLevel]);
+        wStar3.steps = 20;
+        wStar3._calcStars();
+        assert(wStar3.stars === 1, "world stars: 20 steps > 1.5x par 5 => 1 star, got=" + wStar3.stars);
+
+        // Test NPC dialogue trigger
+        var npcLevel = {
+            name: "NPC Test", par: 10, keystrokeLimit: 0,
+            map: ["#####", "#@..#", "#####"],
+            walkableChars: ".Go@",
+            coins: [], keystones: [],
+            npcs: [{row: 1, col: 2, speaker: "Guide", text: "Hello!"}]
+        };
+
+        var wNPC = new VG.World();
+        wNPC.loadLevel(0, [npcLevel]);
+        wNPC.execCommand("l");
+        assert(wNPC.dialogue !== null, "world: NPC dialogue triggered on contact");
+        assert(wNPC.dialogue.speaker === "Guide", "world: dialogue speaker matches");
+        wNPC.dismissDialogue();
+        assert(wNPC.dialogue === null, "world: dismissDialogue clears dialogue");
+
+        // Test getState returns serializable object
+        var state = w.getState();
+        assert(typeof state.level === "number", "world getState: level is number");
+        assert(Array.isArray(state.inventory), "world getState: inventory is array");
+        assert(typeof state.won === "boolean", "world getState: won is boolean");
+
+        // =============================================
         // Results
         // =============================================
 
