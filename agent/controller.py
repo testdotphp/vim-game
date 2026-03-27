@@ -8,6 +8,7 @@ from playwright.sync_api import Page
 from agent.executor import Executor
 from agent.models import Decision, Observation, StepRecord
 from agent.perception import Perception
+from agent.recorder import Recorder
 from config.settings import Settings
 
 
@@ -28,6 +29,7 @@ class AgentController:
         self._decision_engine = decision_engine
         self._perception = Perception()
         self._executor = Executor(allowed_keys=settings.allowed_keys)
+        self._recorder = Recorder(settings.log_file)
         self._step = 0
         self._recent_actions: list[str] = []
         self._records: list[StepRecord] = []
@@ -63,6 +65,7 @@ class AgentController:
 
         result.steps_taken = self._step + 1
         result.stopped_reason = "max_steps_reached"
+        self._recorder.close()
         return result
 
     def _observe(self) -> Observation:
@@ -93,4 +96,5 @@ class AgentController:
         """Create and store a step record."""
         record = StepRecord.from_step(self._step, decision, observation)
         self._records.append(record)
+        self._recorder.record_step(record)
         return record
