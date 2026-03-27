@@ -142,3 +142,72 @@ h1 {
     position: absolute;
     left: -9999px;
 }
+
+/* Inventory bar */
+#inventory-bar {
+    width: 100%;
+    background: #1a1a2e;
+    border-top: 1px solid #2a2a4e;
+    padding: 4px 8px;
+    min-height: 28px;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.inv-key {
+    display: inline-block;
+    background: #2a2a4e;
+    color: #44ddff;
+    border: 1px solid #44ddff;
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+#input-display {
+    color: #f0c040;
+    font-weight: bold;
+    margin-left: 8px;
+}
+
+#dialogue-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+}
+
+#dialogue-box {
+    background: #1a1a2e;
+    border: 2px solid #44ddff;
+    border-radius: 8px;
+    padding: 20px;
+    max-width: 500px;
+    font-family: 'Courier New', monospace;
+}
+
+#dialogue-speaker {
+    color: #cc88ff;
+    font-weight: bold;
+    margin-bottom: 8px;
+    font-size: 14px;
+}
+
+#dialogue-text {
+    color: #c8c8d8;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+#dialogue-hint {
+    color: #555;
+    font-size: 11px;
+    margin-top: 12px;
+    text-align: right;
+}
