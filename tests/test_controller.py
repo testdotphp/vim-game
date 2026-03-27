@@ -98,3 +98,58 @@ def test_controller_observe_decide_execute_order(page, tmp_path):
 
     controller.run()
     assert call_order == ["observe", "decide", "execute", "record"]
+
+
+def test_loop_detection_triggers_after_threshold(page, tmp_path):
+    """Controller should detect stuck state after N identical hashes."""
+    settings = Settings(
+        action_delay_ms=0,
+        max_steps=20,
+        screenshot_dir=str(tmp_path / "shots"),
+        log_file=str(tmp_path / "run.jsonl"),
+        loop_detection_threshold=3,
+    )
+
+    class WallHugger:
+        """Always presses into a wall, causing identical states."""
+        def decide(self, obs):
+            return Decision(action="press_key", key="k", reason="wall hug")
+
+    controller = AgentController(
+        page=page,
+        settings=settings,
+        decision_engine=WallHugger(),
+    )
+    result = controller.run()
+    assert result.stopped_reason == "loop_detected"
+    assert result.steps_taken < 20
+
+
+def test_exploration_fallback_breaks_loop(page, tmp_path):
+    """When stuck, controller should override AI with exploration."""
+    settings = Settings(
+        action_delay_ms=0,
+        max_steps=15,
+        screenshot_dir=str(tmp_path / "shots"),
+        log_file=str(tmp_path / "run.jsonl"),
+        loop_detection_threshold=3,
+    )
+
+    call_count = {"n": 0}
+
+    class StuckThenUnstuck:
+        """Returns 'k' (wall) for first 5 calls, then valid moves."""
+        def decide(self, obs):
+            call_count["n"] += 1
+            if call_count["n"] <= 5:
+                return Decision(action="press_key", key="k", reason="stuck")
+            return Decision(action="press_key", key="l", reason="moving")
+
+    controller = AgentController(
+        page=page,
+        settings=settings,
+        decision_engine=StuckThenUnstuck(),
+        enable_exploration_fallback=True,
+    )
+    result = controller.run()
+    assert result.steps_taken == 15 or result.stopped_reason == "max_steps_reached"

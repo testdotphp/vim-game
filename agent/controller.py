@@ -1,5 +1,6 @@
 """Agent controller — the main decision loop."""
 
+import random
 import time
 from dataclasses import dataclass, field
 
@@ -23,7 +24,13 @@ class RunResult:
 class AgentController:
     """Orchestrates the observe→decide→execute→record loop."""
 
-    def __init__(self, page: Page, settings: Settings, decision_engine):
+    def __init__(
+        self,
+        page: Page,
+        settings: Settings,
+        decision_engine,
+        enable_exploration_fallback: bool = False,
+    ):
         self._page = page
         self._settings = settings
         self._decision_engine = decision_engine
@@ -33,6 +40,8 @@ class AgentController:
         self._step = 0
         self._recent_actions: list[str] = []
         self._records: list[StepRecord] = []
+        self._hash_history: list[str] = []
+        self._enable_exploration_fallback = enable_exploration_fallback
 
     def run(self) -> RunResult:
         """Execute the agent loop up to max_steps."""
@@ -54,7 +63,20 @@ class AgentController:
             record = self._record(observation, decision)
             result.records.append(record)
 
-            # 5. Wait
+            # 5. Check for loops
+            if self._check_loop(observation.screen_hash):
+                if self._enable_exploration_fallback:
+                    decision = self._exploration_override(decision)
+                    self._execute(decision)
+                    result.records[-1] = self._record(observation, decision)
+                    self._hash_history.clear()
+                else:
+                    result.steps_taken = step + 1
+                    result.stopped_reason = "loop_detected"
+                    self._recorder.close()
+                    return result
+
+            # 6. Wait
             if self._settings.action_delay_ms > 0:
                 time.sleep(self._settings.action_delay_ms / 1000.0)
 
@@ -98,3 +120,26 @@ class AgentController:
         self._records.append(record)
         self._recorder.record_step(record)
         return record
+
+    def _check_loop(self, screen_hash: str) -> bool:
+        """Detect if the agent is stuck in a loop.
+
+        Returns True if the last N hashes are all identical,
+        where N is loop_detection_threshold.
+        """
+        self._hash_history.append(screen_hash)
+        threshold = self._settings.loop_detection_threshold
+        if len(self._hash_history) < threshold:
+            return False
+        recent = self._hash_history[-threshold:]
+        return len(set(recent)) == 1
+
+    def _exploration_override(self, decision: Decision) -> Decision:
+        """Override the AI decision with a random unexplored direction."""
+        other_keys = [k for k in self._settings.allowed_keys if k != decision.key]
+        key = random.choice(other_keys)
+        return Decision(
+            action="press_key",
+            key=key,
+            reason=f"exploration fallback (was: {decision.key} -> {decision.reason})",
+        )
