@@ -532,6 +532,306 @@
             "input: search dispatches / with pattern 'foo', got cmd=" + (inputLog[0] && inputLog[0].cmd) + " arg=" + (inputLog[0] && inputLog[0].arg));
 
         // =============================================
+        // Act III: Insert mode
+        // =============================================
+
+        var insBuf = new VG.TextBuffer(["hello world"]);
+        insBuf.isWalkable = function() { return true; };
+
+        // i = enter insert mode at cursor
+        insBuf.setCursor(0, 5);
+        insBuf.execCommand("i");
+        assert(insBuf.mode === "insert", "i: enters insert mode");
+
+        // insertChar in insert mode
+        insBuf.insertChar("X");
+        assert(insBuf.lines[0] === "helloX world", "insertChar: X inserted at col 5, got='" + insBuf.lines[0] + "'");
+        assert(insBuf.cursorCol === 6, "insertChar: cursor advances to 6, got=" + insBuf.cursorCol);
+
+        // Escape returns to normal
+        insBuf.execCommand("escape");
+        assert(insBuf.mode === "normal", "Escape: returns to normal mode");
+
+        // a = enter insert after cursor
+        var aBuf = new VG.TextBuffer(["ab"]);
+        aBuf.isWalkable = function() { return true; };
+        aBuf.setCursor(0, 0);
+        aBuf.execCommand("a");
+        assert(aBuf.mode === "insert" && aBuf.cursorCol === 1, "a: insert after cursor, col=1, got=" + aBuf.cursorCol);
+
+        // A = append at end of line
+        var ABuf = new VG.TextBuffer(["hello"]);
+        ABuf.isWalkable = function() { return true; };
+        ABuf.setCursor(0, 0);
+        ABuf.execCommand("A");
+        assert(ABuf.mode === "insert" && ABuf.cursorCol === 5, "A: insert at end, col=5, got=" + ABuf.cursorCol);
+
+        // I = insert at first non-blank
+        var IBuf = new VG.TextBuffer(["   hello"]);
+        IBuf.isWalkable = function() { return true; };
+        IBuf.setCursor(0, 5);
+        IBuf.execCommand("I");
+        assert(IBuf.mode === "insert" && IBuf.cursorCol === 3, "I: insert at first non-blank, col=3, got=" + IBuf.cursorCol);
+
+        // o = open line below
+        var oBuf = new VG.TextBuffer(["line1", "line2"]);
+        oBuf.isWalkable = function() { return true; };
+        oBuf.setCursor(0, 0);
+        oBuf.execCommand("o");
+        assert(oBuf.lines.length === 3 && oBuf.lines[1] === "" && oBuf.cursorRow === 1, "o: new line below, row=" + oBuf.cursorRow);
+        assert(oBuf.mode === "insert", "o: enters insert mode");
+
+        // O = open line above
+        var OBuf = new VG.TextBuffer(["line1", "line2"]);
+        OBuf.isWalkable = function() { return true; };
+        OBuf.setCursor(1, 0);
+        OBuf.execCommand("O");
+        assert(OBuf.lines.length === 3 && OBuf.lines[1] === "" && OBuf.cursorRow === 1, "O: new line above, row=" + OBuf.cursorRow);
+
+        // deleteCharBack (backspace) in insert mode
+        var bsBuf = new VG.TextBuffer(["hello"]);
+        bsBuf.isWalkable = function() { return true; };
+        bsBuf.setCursor(0, 3);
+        bsBuf.execCommand("i");
+        bsBuf.deleteCharBack();
+        assert(bsBuf.lines[0] === "helo", "deleteCharBack: deleted char at col-1, got='" + bsBuf.lines[0] + "'");
+        assert(bsBuf.cursorCol === 2, "deleteCharBack: cursor moved back to 2, got=" + bsBuf.cursorCol);
+
+        // insertNewline splits line
+        var nlBuf = new VG.TextBuffer(["hello world"]);
+        nlBuf.isWalkable = function() { return true; };
+        nlBuf.setCursor(0, 5);
+        nlBuf.execCommand("i");
+        nlBuf.insertNewline();
+        assert(nlBuf.lines.length === 2, "insertNewline: now 2 lines");
+        assert(nlBuf.lines[0] === "hello" && nlBuf.lines[1] === " world", "insertNewline: split correctly");
+
+        // =============================================
+        // Act III: Change operator
+        // =============================================
+
+        var cwBuf = new VG.TextBuffer(["hello world"]);
+        cwBuf.isWalkable = function() { return true; };
+        cwBuf.setCursor(0, 0);
+        cwBuf.execCommand("cw");
+        assert(cwBuf.lines[0] === "world", "cw: deleted 'hello ', got='" + cwBuf.lines[0] + "'");
+        assert(cwBuf.mode === "insert", "cw: enters insert mode");
+
+        var ccBuf = new VG.TextBuffer(["hello", "world"]);
+        ccBuf.isWalkable = function() { return true; };
+        ccBuf.setCursor(0, 0);
+        ccBuf.execCommand("cc");
+        assert(ccBuf.lines[0] === "" && ccBuf.mode === "insert", "cc: clears line, enters insert, got='" + ccBuf.lines[0] + "'");
+
+        var csBuf = new VG.TextBuffer(["hello"]);
+        csBuf.isWalkable = function() { return true; };
+        csBuf.setCursor(0, 0);
+        csBuf.execCommand("s");
+        assert(csBuf.lines[0] === "ello" && csBuf.mode === "insert", "s: deletes char, enters insert, got='" + csBuf.lines[0] + "'");
+
+        var CBuf = new VG.TextBuffer(["hello world"]);
+        CBuf.isWalkable = function() { return true; };
+        CBuf.setCursor(0, 6);
+        CBuf.execCommand("C");
+        assert(CBuf.mode === "insert", "C: enters insert mode");
+
+        var SBuf = new VG.TextBuffer(["hello"]);
+        SBuf.isWalkable = function() { return true; };
+        SBuf.setCursor(0, 2);
+        SBuf.execCommand("S");
+        assert(SBuf.lines[0] === "" && SBuf.mode === "insert", "S: clears line like cc");
+
+        // =============================================
+        // Act III: Text objects
+        // =============================================
+
+        var diwBuf = new VG.TextBuffer(['hello "world" end']);
+        diwBuf.isWalkable = function() { return true; };
+        diwBuf.setCursor(0, 7); // on 'w' of "world"
+        diwBuf.execCommand("diw");
+        assert(diwBuf.lines[0] === 'hello "" end', "diw: deleted inner word 'world', got='" + diwBuf.lines[0] + "'");
+
+        var dqBuf = new VG.TextBuffer(['say "hello world" here']);
+        dqBuf.isWalkable = function() { return true; };
+        dqBuf.setCursor(0, 6); // inside quotes
+        dqBuf.execCommand('di"');
+        assert(dqBuf.lines[0] === 'say "" here', 'di": deleted inner quotes, got=\'' + dqBuf.lines[0] + "'");
+
+        var dpBuf = new VG.TextBuffer(["foo (bar baz) end"]);
+        dpBuf.isWalkable = function() { return true; };
+        dpBuf.setCursor(0, 6); // inside parens
+        dpBuf.execCommand("di(");
+        assert(dpBuf.lines[0] === "foo () end", "di(: deleted inner parens, got='" + dpBuf.lines[0] + "'");
+
+        // ciw = change inner word -> enters insert mode
+        var ciwBuf = new VG.TextBuffer(["hello world"]);
+        ciwBuf.isWalkable = function() { return true; };
+        ciwBuf.setCursor(0, 2); // on 'l' in hello
+        ciwBuf.execCommand("ciw");
+        assert(ciwBuf.lines[0] === " world" && ciwBuf.mode === "insert", "ciw: deleted 'hello', enters insert, got='" + ciwBuf.lines[0] + "'");
+
+        // yiw = yank inner word
+        var yiwBuf = new VG.TextBuffer(["foo bar"]);
+        yiwBuf.isWalkable = function() { return true; };
+        yiwBuf.setCursor(0, 1);
+        yiwBuf.execCommand("yiw");
+        assert(yiwBuf.lastYank === "foo", "yiw: yanked 'foo', got='" + yiwBuf.lastYank + "'");
+
+        // =============================================
+        // Act III: Dot repeat
+        // =============================================
+
+        var dotBuf = new VG.TextBuffer(["hello world foo"]);
+        dotBuf.isWalkable = function() { return true; };
+        dotBuf.setCursor(0, 0);
+        dotBuf.execCommand("dw");
+        assert(dotBuf.lines[0] === "world foo", "dot setup: dw deleted 'hello '");
+        dotBuf.execCommand(".");
+        assert(dotBuf.lines[0] === "foo", "dot: . repeated dw, deleted 'world ', got='" + dotBuf.lines[0] + "'");
+
+        // dot repeat with insert mode
+        var dotInsBuf = new VG.TextBuffer(["abc", "abc", "abc"]);
+        dotInsBuf.isWalkable = function() { return true; };
+        dotInsBuf.setCursor(0, 0);
+        dotInsBuf.execCommand("i");
+        dotInsBuf.insertChar("X");
+        dotInsBuf.execCommand("escape");
+        assert(dotInsBuf.lines[0] === "Xabc", "dot insert setup: inserted X, got='" + dotInsBuf.lines[0] + "'");
+        dotInsBuf.setCursor(1, 0);
+        dotInsBuf.execCommand(".");
+        assert(dotInsBuf.lines[1] === "Xabc", "dot: . replayed insert X on line 1, got='" + dotInsBuf.lines[1] + "'");
+
+        // =============================================
+        // Act III: Undo / Redo
+        // =============================================
+
+        var undoBuf = new VG.TextBuffer(["hello world"]);
+        undoBuf.isWalkable = function() { return true; };
+        undoBuf.setCursor(0, 0);
+        undoBuf.execCommand("dw");
+        assert(undoBuf.lines[0] === "world", "undo setup: dw deleted 'hello '");
+        undoBuf.execCommand("u");
+        assert(undoBuf.lines[0] === "hello world", "u: undo restored 'hello world', got='" + undoBuf.lines[0] + "'");
+
+        // redo
+        undoBuf.execCommand("ctrl-r");
+        assert(undoBuf.lines[0] === "world", "ctrl-r: redo restored 'world', got='" + undoBuf.lines[0] + "'");
+
+        // undo stack limit: no error with empty stack
+        var emptyUndoBuf = new VG.TextBuffer(["test"]);
+        emptyUndoBuf.isWalkable = function() { return true; };
+        var uResult = emptyUndoBuf.execCommand("u");
+        assert(!uResult, "u: returns false when undo stack empty");
+
+        // multiple undos
+        var multiUndo = new VG.TextBuffer(["aaa"]);
+        multiUndo.isWalkable = function() { return true; };
+        multiUndo.setCursor(0, 0);
+        multiUndo.execCommand("x"); // aaa -> aa
+        multiUndo.execCommand("x"); // aa -> a
+        multiUndo.execCommand("u"); // a -> aa
+        assert(multiUndo.lines[0] === "aa", "multi-undo: first undo => 'aa', got='" + multiUndo.lines[0] + "'");
+        multiUndo.execCommand("u"); // aa -> aaa
+        assert(multiUndo.lines[0] === "aaa", "multi-undo: second undo => 'aaa', got='" + multiUndo.lines[0] + "'");
+
+        // =============================================
+        // Act III: Marks
+        // =============================================
+
+        var markBuf = new VG.TextBuffer(["hello", "   world", "foo"]);
+        markBuf.isWalkable = function() { return true; };
+        markBuf.setCursor(1, 4); // on 'w' in "   world"
+        markBuf.execCommand("m", "a");
+        assert(markBuf.marks["a"] && markBuf.marks["a"].row === 1 && markBuf.marks["a"].col === 4, "m a: mark saved at 1,4");
+
+        markBuf.setCursor(0, 0);
+        markBuf.execCommand("`", "a");
+        assert(markBuf.cursorRow === 1 && markBuf.cursorCol === 4, "backtick a: jump to exact mark position");
+
+        markBuf.setCursor(0, 0);
+        markBuf.execCommand("'", "a");
+        assert(markBuf.cursorRow === 1 && markBuf.cursorCol === 3, "' a: jump to first non-blank on mark line, got col=" + markBuf.cursorCol);
+
+        // mark with no register = false
+        var noMarkResult = markBuf.execCommand("`", "z");
+        assert(!noMarkResult, "backtick z: returns false for unknown mark");
+
+        // =============================================
+        // Act III: Macros
+        // =============================================
+
+        var macroBuf = new VG.TextBuffer(["hello world", "hello world"]);
+        macroBuf.isWalkable = function() { return true; };
+        macroBuf.setCursor(0, 0);
+
+        // Start recording macro 'a'
+        macroBuf.execCommand("q", "a");
+        assert(macroBuf.recording === "a", "q a: starts recording macro a");
+
+        // Record dw command
+        macroBuf.execCommand("dw");
+        assert(macroBuf.lines[0] === "world", "macro recording: dw executed, got='" + macroBuf.lines[0] + "'");
+
+        // Stop recording
+        macroBuf.execCommand("q");
+        assert(macroBuf.recording === null, "q: stops recording");
+        assert(macroBuf.macros["a"] && macroBuf.macros["a"].length === 1, "macro a: recorded 1 command");
+
+        // Replay macro on line 2
+        macroBuf.setCursor(1, 0);
+        macroBuf.execCommand("@", "a");
+        assert(macroBuf.lines[1] === "world", "@ a: macro replayed, deleted 'hello ', got='" + macroBuf.lines[1] + "'");
+        assert(macroBuf.lastMacro === "a", "@: lastMacro set to 'a'");
+
+        // InputHandler: text object via operator pending
+        var toInputLog = [];
+        var toHandler = new VG.InputHandler({
+            onCommand: function(cmd, arg) { toInputLog.push({cmd: cmd, arg: arg}); },
+            isUnlocked: function() { return true; },
+            getMode: function() { return "normal"; }
+        });
+
+        toInputLog = [];
+        toHandler.handleKey("d");
+        toHandler.handleKey("i");
+        toHandler.handleKey("w");
+        assert(toInputLog.length === 1 && toInputLog[0].cmd === "diw", "input: d+i+w dispatches 'diw', got=" + (toInputLog[0] && toInputLog[0].cmd));
+
+        toInputLog = [];
+        toHandler.handleKey("c");
+        toHandler.handleKey("i");
+        toHandler.handleKey("(");
+        assert(toInputLog.length === 1 && toInputLog[0].cmd === "ci(", "input: c+i+( dispatches 'ci(', got=" + (toInputLog[0] && toInputLog[0].cmd));
+
+        // InputHandler: insert mode routing
+        var insInputLog = [];
+        var insHandler = new VG.InputHandler({
+            onCommand: function(cmd, arg) { insInputLog.push({cmd: cmd, arg: arg}); },
+            isUnlocked: function() { return true; },
+            getMode: function() { return "insert"; },
+            onInsertChar: function(ch) { insInputLog.push({cmd: "insertChar", arg: ch}); },
+            onInsertBackspace: function() { insInputLog.push({cmd: "backspace", arg: null}); },
+            onInsertNewline: function() { insInputLog.push({cmd: "newline", arg: null}); }
+        });
+
+        insInputLog = [];
+        insHandler.handleKey("h");
+        assert(insInputLog.length === 1 && insInputLog[0].cmd === "insertChar" && insInputLog[0].arg === "h",
+            "insert mode: h routes to insertChar, got=" + (insInputLog[0] && insInputLog[0].cmd));
+
+        insInputLog = [];
+        insHandler.handleKey("Backspace");
+        assert(insInputLog.length === 1 && insInputLog[0].cmd === "backspace", "insert mode: Backspace routes to backspace");
+
+        insInputLog = [];
+        insHandler.handleKey("Enter");
+        assert(insInputLog.length === 1 && insInputLog[0].cmd === "newline", "insert mode: Enter routes to newline");
+
+        insInputLog = [];
+        insHandler.handleKey("Escape");
+        assert(insInputLog.length === 1 && insInputLog[0].cmd === "escape", "insert mode: Escape routes to escape command");
+
+        // =============================================
         // Results
         // =============================================
 

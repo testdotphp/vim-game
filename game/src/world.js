@@ -118,10 +118,15 @@ var VG = window.VG = window.VG || {};
 
     World.prototype.isCommandUnlocked = function(cmdName) {
         if (cmdName === "h" || cmdName === "j" || cmdName === "k" || cmdName === "l") return true;
-        // Compound commands: check operator (first char) for d/y prefixed commands
+        // escape is always allowed
+        if (cmdName === "escape") return true;
+        // ctrl-r always allowed
+        if (cmdName === "ctrl-r") return !!this.inventory["ctrl-r"];
+        // Compound commands: check operator (first char) for d/y/c prefixed commands
         if (cmdName.length >= 2) {
             var first = cmdName[0];
             if (first === "d" || first === "y") return !!this.inventory[first];
+            if (first === "c") return !!this.inventory["c"];
         }
         // "count" is unlocked by collecting the count keystone
         if (cmdName === "count") return !!this.inventory["count"];

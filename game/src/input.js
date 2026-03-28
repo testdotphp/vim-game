@@ -2,7 +2,7 @@ var VG = window.VG = window.VG || {};
 (function(ns) {
     "use strict";
 
-    var CHAR_ARG_CMDS = {f: true, F: true, t: true, T: true, r: true};
+    var CHAR_ARG_CMDS = {f: true, F: true, t: true, T: true, r: true, m: true, "`": true, "'": true, q: true, "@": true};
 
     var SIMPLE_CMDS = {
         h: true, j: true, k: true, l: true,
@@ -13,7 +13,11 @@ var VG = window.VG = window.VG || {};
         x: true, "~": true,
         p: true, P: true,
         n: true, N: true,
-        "%": true
+        "%": true,
+        i: true, I: true, a: true, A: true, o: true, O: true,
+        s: true, S: true,
+        u: true, ".": true,
+        "@@": true
     };
 
     var MOTION_CMDS = {
@@ -24,14 +28,28 @@ var VG = window.VG = window.VG || {};
         f: true, F: true, t: true, T: true
     };
 
-    var OPERATOR_CMDS = {d: true, y: true};
+    var OPERATOR_CMDS = {d: true, y: true, c: true};
+
+    // Text-object second chars — after operator+i or operator+a
+    var TEXT_OBJ_CHARS = {
+        w: true,
+        '"': true, "'": true,
+        "(": true, ")": true,
+        "{": true, "}": true,
+        "[": true, "]": true
+    };
 
     function InputHandler(opts) {
         this.onCommand = opts.onCommand;
         this.isUnlocked = opts.isUnlocked || function() { return true; };
         this.onPendingChange = opts.onPendingChange || function() {};
+        this.getMode = opts.getMode || function() { return "normal"; };
+        this.onInsertChar = opts.onInsertChar || function() {};
+        this.onInsertBackspace = opts.onInsertBackspace || function() {};
+        this.onInsertNewline = opts.onInsertNewline || function() {};
         this.pending = null;       // pending char-arg command (f, r, etc.)
-        this.operator = null;      // pending operator (d, y)
+        this.operator = null;      // pending operator (d, y, c)
+        this.textObjPrefix = null; // "i" or "a" when waiting for text-obj char
         this.countStr = "";        // accumulated count prefix
         this.searchMode = null;    // "/" or "?" when in search input
         this.searchBuffer = "";    // accumulated search text
@@ -41,6 +59,7 @@ var VG = window.VG = window.VG || {};
         var parts = [];
         if (this.countStr) parts.push(this.countStr);
         if (this.operator) parts.push(this.operator);
+        if (this.textObjPrefix) parts.push(this.textObjPrefix);
         if (this.pending) parts.push(this.pending);
         if (this.searchMode) parts.push(this.searchMode + this.searchBuffer);
         return parts.length > 0 ? parts.join("") : null;
@@ -49,6 +68,7 @@ var VG = window.VG = window.VG || {};
     InputHandler.prototype.reset = function() {
         this.pending = null;
         this.operator = null;
+        this.textObjPrefix = null;
         this.countStr = "";
         this.searchMode = null;
         this.searchBuffer = "";
@@ -56,7 +76,21 @@ var VG = window.VG = window.VG || {};
     };
 
     InputHandler.prototype.handleKey = function(key) {
-        // Escape always cancels everything
+        // Insert mode routing — handle before everything else
+        if (this.getMode() === "insert") {
+            if (key === "Escape") {
+                this.onCommand("escape", null);
+            } else if (key === "Backspace") {
+                this.onInsertBackspace();
+            } else if (key === "Enter") {
+                this.onInsertNewline();
+            } else if (key.length === 1) {
+                this.onInsertChar(key);
+            }
+            return;
+        }
+
+        // Escape always cancels everything (normal mode)
         if (key === "Escape") {
             this.reset();
             return;
@@ -93,6 +127,9 @@ var VG = window.VG = window.VG || {};
             if (op) {
                 // operator + char-arg motion: e.g., df{x}
                 this.onCommand("_" + op + cmd, key);
+            } else if (cmd === "@" && key === "@") {
+                // @@ = repeat last macro
+                this.onCommand("@@", null);
             } else {
                 for (var i = 0; i < count; i++) {
                     this.onCommand(cmd, key);
@@ -136,14 +173,39 @@ var VG = window.VG = window.VG || {};
             return;
         }
 
+        // Text-object prefix pending (e.g., d has been pressed, then i or a)
+        if (this.textObjPrefix) {
+            var toPrefix = this.textObjPrefix;
+            var toOp = this.operator;
+            this.textObjPrefix = null;
+            this.operator = null;
+            this.countStr = "";
+            this.onPendingChange(null);
+            if (TEXT_OBJ_CHARS[key]) {
+                // e.g., diw, di", ci(, yi[
+                this.onCommand(toOp + toPrefix + key, null);
+            }
+            // Otherwise just cancel
+            return;
+        }
+
         // With operator pending + motion
         if (this.operator) {
             var op2 = this.operator;
             var count3 = this._getCount();
+
+            // Text-object prefix: d+i or d+a (or c+i, y+i, etc.)
+            if (key === "i" || key === "a") {
+                this.textObjPrefix = key;
+                // leave operator set
+                this.onPendingChange(this.getPending());
+                return;
+            }
+
             this.operator = null;
             this.countStr = "";
 
-            if (CHAR_ARG_CMDS[key]) {
+            if (CHAR_ARG_CMDS[key] && key !== "m" && key !== "`" && key !== "'" && key !== "q" && key !== "@") {
                 // Operator + char-arg motion (e.g., df, dt)
                 this.pending = key;
                 this.operator = op2; // keep operator for when char arrives
@@ -153,7 +215,7 @@ var VG = window.VG = window.VG || {};
 
             if (MOTION_CMDS[key] || key === "$" || key === "0" || key === "^") {
                 this.onPendingChange(null);
-                // Compose: d+w, d+$, y+w, etc.
+                // Compose: d+w, d+$, y+w, c+w, etc.
                 var compoundCmd = op2 + key;
                 if (count3 > 1) {
                     this.onCommand("_" + op2 + "count", {motion: key, count: count3});

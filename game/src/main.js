@@ -14,6 +14,22 @@ var VG = window.VG = window.VG || {};
         ui = new ns.UI();
         ui.init();
 
+        function afterCommand() {
+            renderer.render(world);
+            ui.update(world);
+            if (world.won && world.levelIndex < ns.LEVELS.length - 1) {
+                setTimeout(function() {
+                    world.loadLevel(world.levelIndex + 1, ns.LEVELS);
+                    var level = ns.LEVELS[world.levelIndex];
+                    if (level && level.startRow !== undefined) {
+                        world.buffer.setCursor(level.startRow, level.startCol || 0);
+                    }
+                    renderer.render(world);
+                    ui.update(world);
+                }, 800);
+            }
+        }
+
         input = new ns.InputHandler({
             onCommand: function(cmd, arg) {
                 if (world.dialogue) {
@@ -22,26 +38,38 @@ var VG = window.VG = window.VG || {};
                     return;
                 }
                 world.execCommand(cmd, arg);
-                renderer.render(world);
-                ui.update(world);
-
-                if (world.won && world.levelIndex < ns.LEVELS.length - 1) {
-                    setTimeout(function() {
-                        world.loadLevel(world.levelIndex + 1, ns.LEVELS);
-                        var level = ns.LEVELS[world.levelIndex];
-                        if (level && level.startRow !== undefined) {
-                            world.buffer.setCursor(level.startRow, level.startCol || 0);
-                        }
-                        renderer.render(world);
-                        ui.update(world);
-                    }, 800);
-                }
+                afterCommand();
             },
             isUnlocked: function(cmd) {
                 return world.isCommandUnlocked(cmd);
             },
             onPendingChange: function(pending) {
                 ui.showPending(pending);
+            },
+            getMode: function() {
+                return world.buffer ? world.buffer.mode : "normal";
+            },
+            onInsertChar: function(ch) {
+                if (world.buffer) {
+                    world.buffer.insertChar(ch);
+                    world.steps++;
+                    renderer.render(world);
+                    ui.update(world);
+                }
+            },
+            onInsertBackspace: function() {
+                if (world.buffer) {
+                    world.buffer.deleteCharBack();
+                    renderer.render(world);
+                    ui.update(world);
+                }
+            },
+            onInsertNewline: function() {
+                if (world.buffer) {
+                    world.buffer.insertNewline();
+                    renderer.render(world);
+                    ui.update(world);
+                }
             }
         });
 
@@ -67,6 +95,18 @@ var VG = window.VG = window.VG || {};
                 } else {
                     input.handleKey("Escape");
                 }
+            } else if (key === "Backspace") {
+                e.preventDefault();
+                input.handleKey("Backspace");
+            } else if (key === "Enter") {
+                e.preventDefault();
+                input.handleKey("Enter");
+            } else if (key === "r" && e.ctrlKey) {
+                e.preventDefault();
+                if (world.dialogue) return;
+                world.execCommand("ctrl-r", null);
+                renderer.render(world);
+                ui.update(world);
             }
         });
 

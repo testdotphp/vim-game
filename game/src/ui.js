@@ -44,8 +44,17 @@ var VG = window.VG = window.VG || {};
                 e.modeIndicator.textContent = "-- VICTORY " + stars + " --";
             } else if (world.dialogue) {
                 e.modeIndicator.textContent = "-- DIALOGUE --";
+            } else if (world.buffer && world.buffer.mode === "insert") {
+                e.modeIndicator.textContent = "-- INSERT --";
+                if (world.buffer.recording) {
+                    e.modeIndicator.textContent += " [REC @" + world.buffer.recording + "]";
+                }
             } else {
-                e.modeIndicator.textContent = "-- NORMAL --";
+                var normalText = "-- NORMAL --";
+                if (world.buffer && world.buffer.recording) {
+                    normalText += " [REC @" + world.buffer.recording + "]";
+                }
+                e.modeIndicator.textContent = normalText;
             }
         }
 

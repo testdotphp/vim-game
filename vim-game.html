@@ -323,11 +323,73 @@ var VG = window.VG = window.VG || {};
         this.cursorCol = 0;
         this.lastFind = null;
         this.unlockedCommands = {};
+        this.mode = "normal";
+        this.lastChange = null;
+        this.undoStack = [];
+        this.redoStack = [];
+        this.marks = {};
+        this.macros = {};
+        this.recording = null;
+        this.macroBuffer = [];
+        this.lastMacro = null;
 
         this.isWalkable = opts.isWalkable || function(row, col, ch) {
             return ch !== "#" && ch !== undefined;
         };
     }
+
+    TextBuffer.prototype.saveUndo = function() {
+        this.undoStack.push({
+            lines: this.lines.map(function(l) { return l; }),
+            row: this.cursorRow,
+            col: this.cursorCol
+        });
+        this.redoStack = [];
+        if (this.undoStack.length > 100) this.undoStack.shift();
+    };
+
+    TextBuffer.prototype.insertChar = function(ch) {
+        if (this.mode !== "insert") return;
+        var line = this.lines[this.cursorRow];
+        this.lines[this.cursorRow] = line.substring(0, this.cursorCol) + ch + line.substring(this.cursorCol);
+        this.cursorCol++;
+        if (this.lastChange && this.lastChange._trackingInsert) {
+            this.lastChange.insertedText = (this.lastChange.insertedText || "") + ch;
+        }
+    };
+
+    TextBuffer.prototype.deleteCharBack = function() {
+        if (this.mode !== "insert") return;
+        if (this.cursorCol > 0) {
+            var line = this.lines[this.cursorRow];
+            this.lines[this.cursorRow] = line.substring(0, this.cursorCol - 1) + line.substring(this.cursorCol);
+            this.cursorCol--;
+            if (this.lastChange && this.lastChange._trackingInsert && this.lastChange.insertedText) {
+                this.lastChange.insertedText = this.lastChange.insertedText.slice(0, -1);
+            }
+        } else if (this.cursorRow > 0) {
+            var prev = this.lines[this.cursorRow - 1];
+            var curr = this.lines[this.cursorRow];
+            this.lines.splice(this.cursorRow, 1);
+            this.cursorRow--;
+            this.cursorCol = prev.length;
+            this.lines[this.cursorRow] = prev + curr;
+        }
+    };
+
+    TextBuffer.prototype.insertNewline = function() {
+        if (this.mode !== "insert") return;
+        var line = this.lines[this.cursorRow];
+        var before = line.substring(0, this.cursorCol);
+        var after = line.substring(this.cursorCol);
+        this.lines[this.cursorRow] = before;
+        this.lines.splice(this.cursorRow + 1, 0, after);
+        this.cursorRow++;
+        this.cursorCol = 0;
+        if (this.lastChange && this.lastChange._trackingInsert) {
+            this.lastChange.insertedText = (this.lastChange.insertedText || "") + "\n";
+        }
+    };
 
     TextBuffer.prototype.setCursor = function(row, col) {
         this.cursorRow = row;
@@ -606,11 +668,13 @@ var VG = window.VG = window.VG || {};
     commands.x = function(buf) {
         var line = buf.lines[buf.cursorRow];
         if (buf.cursorCol >= line.length) return false;
+        buf.saveUndo();
         buf.lines[buf.cursorRow] = line.substring(0, buf.cursorCol) + line.substring(buf.cursorCol + 1);
         // If cursor is now past end, adjust
         if (buf.cursorCol >= buf.lines[buf.cursorRow].length && buf.cursorCol > 0) {
             buf.cursorCol = buf.lines[buf.cursorRow].length - 1;
         }
+        buf.lastChange = {command: "x", arg: null, insertedText: null};
         return true;
     };
 
@@ -618,18 +682,22 @@ var VG = window.VG = window.VG || {};
         if (!ch) return false;
         var line = buf.lines[buf.cursorRow];
         if (buf.cursorCol >= line.length) return false;
+        buf.saveUndo();
         buf.lines[buf.cursorRow] = line.substring(0, buf.cursorCol) + ch + line.substring(buf.cursorCol + 1);
+        buf.lastChange = {command: "r", arg: ch, insertedText: null};
         return true;
     };
 
     commands["~"] = function(buf) {
         var line = buf.lines[buf.cursorRow];
         if (buf.cursorCol >= line.length) return false;
+        buf.saveUndo();
         var ch = line[buf.cursorCol];
         var toggled = ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase();
         buf.lines[buf.cursorRow] = line.substring(0, buf.cursorCol) + toggled + line.substring(buf.cursorCol + 1);
         // ~ advances cursor in vim
         if (buf.cursorCol < buf.lines[buf.cursorRow].length - 1) buf.cursorCol++;
+        buf.lastChange = {command: "~", arg: null, insertedText: null};
         return true;
     };
 
@@ -718,45 +786,57 @@ var VG = window.VG = window.VG || {};
     commands.dw = function(buf) {
         var range = buf.getMotionRange("w");
         if (!range) return false;
+        buf.saveUndo();
         buf.deleteRange(range.startRow, range.startCol, range.endRow, range.endCol);
+        buf.lastChange = {command: "dw", arg: null, insertedText: null};
         return true;
     };
 
     commands.de = function(buf) {
         var range = buf.getMotionRange("e");
         if (!range) return false;
+        buf.saveUndo();
         // e is inclusive — delete through the end char
         buf.deleteRange(range.startRow, range.startCol, range.endRow, range.endCol + 1);
+        buf.lastChange = {command: "de", arg: null, insertedText: null};
         return true;
     };
 
     commands.db = function(buf) {
         var range = buf.getMotionRange("b");
         if (!range) return false;
+        buf.saveUndo();
         buf.deleteRange(range.startRow, range.startCol, range.endRow, range.endCol);
+        buf.lastChange = {command: "db", arg: null, insertedText: null};
         return true;
     };
 
     commands["d$"] = function(buf) {
         var line = buf.lines[buf.cursorRow];
+        buf.saveUndo();
         buf.lastYank = line.substring(buf.cursorCol);
         buf.lastYankType = "char";
         buf.lines[buf.cursorRow] = line.substring(0, buf.cursorCol);
         if (buf.cursorCol > 0) buf.cursorCol--;
+        buf.lastChange = {command: "d$", arg: null, insertedText: null};
         return true;
     };
 
     commands["d0"] = function(buf) {
         var line = buf.lines[buf.cursorRow];
+        buf.saveUndo();
         buf.lines[buf.cursorRow] = line.substring(buf.cursorCol);
         buf.cursorCol = 0;
+        buf.lastChange = {command: "d0", arg: null, insertedText: null};
         return true;
     };
 
     commands.dd = function(buf) {
+        buf.saveUndo();
         buf.lastYank = buf.lines[buf.cursorRow];
         buf.lastYankType = "line";
         buf.deleteLine(buf.cursorRow);
+        buf.lastChange = {command: "dd", arg: null, insertedText: null};
         return true;
     };
 
@@ -807,6 +887,7 @@ var VG = window.VG = window.VG || {};
 
     commands.p = function(buf) {
         if (!buf.lastYank) return false;
+        buf.saveUndo();
         if (buf.lastYankType === "line") {
             buf.lines.splice(buf.cursorRow + 1, 0, buf.lastYank);
             buf.cursorRow++;
@@ -822,6 +903,7 @@ var VG = window.VG = window.VG || {};
 
     commands.P = function(buf) {
         if (!buf.lastYank) return false;
+        buf.saveUndo();
         if (buf.lastYankType === "line") {
             buf.lines.splice(buf.cursorRow, 0, buf.lastYank);
             buf.cursorCol = 0;
@@ -950,10 +1032,399 @@ var VG = window.VG = window.VG || {};
         return line.substring(start, end + 1);
     }
 
+    // --- Insert mode entry commands ---
+
+    commands.i = function(buf) {
+        buf.saveUndo();
+        buf.mode = "insert";
+        buf.lastChange = {command: "i", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands.I = function(buf) {
+        buf.saveUndo();
+        var line = buf.lines[buf.cursorRow];
+        var col = 0;
+        while (col < line.length && /\s/.test(line[col])) col++;
+        buf.cursorCol = col;
+        buf.mode = "insert";
+        buf.lastChange = {command: "I", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands.a = function(buf) {
+        buf.saveUndo();
+        buf.cursorCol = Math.min(buf.cursorCol + 1, buf.lines[buf.cursorRow].length);
+        buf.mode = "insert";
+        buf.lastChange = {command: "a", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands.A = function(buf) {
+        buf.saveUndo();
+        buf.cursorCol = buf.lines[buf.cursorRow].length;
+        buf.mode = "insert";
+        buf.lastChange = {command: "A", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands.o = function(buf) {
+        buf.saveUndo();
+        buf.lines.splice(buf.cursorRow + 1, 0, "");
+        buf.cursorRow++;
+        buf.cursorCol = 0;
+        buf.mode = "insert";
+        buf.lastChange = {command: "o", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands.O = function(buf) {
+        buf.saveUndo();
+        buf.lines.splice(buf.cursorRow, 0, "");
+        buf.cursorCol = 0;
+        buf.mode = "insert";
+        buf.lastChange = {command: "O", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands.escape = function(buf) {
+        if (buf.mode === "insert") {
+            if (buf.lastChange && buf.lastChange._trackingInsert) {
+                buf.lastChange._trackingInsert = false;
+            }
+            buf.mode = "normal";
+            if (buf.cursorCol > 0) buf.cursorCol--;
+            return true;
+        }
+        return false;
+    };
+
+    // --- Change operator commands ---
+
+    commands.cw = function(buf) {
+        buf.saveUndo();
+        commands.dw(buf);
+        buf.mode = "insert";
+        buf.lastChange = {command: "cw", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands.ce = function(buf) {
+        buf.saveUndo();
+        commands.de(buf);
+        buf.mode = "insert";
+        buf.lastChange = {command: "ce", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands.cb = function(buf) {
+        buf.saveUndo();
+        commands.db(buf);
+        buf.mode = "insert";
+        buf.lastChange = {command: "cb", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands["c$"] = function(buf) {
+        buf.saveUndo();
+        commands["d$"](buf);
+        buf.mode = "insert";
+        buf.lastChange = {command: "c$", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands["c0"] = function(buf) {
+        buf.saveUndo();
+        commands["d0"](buf);
+        buf.mode = "insert";
+        buf.lastChange = {command: "c0", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands.cc = function(buf) {
+        buf.saveUndo();
+        buf.lines[buf.cursorRow] = "";
+        buf.cursorCol = 0;
+        buf.mode = "insert";
+        buf.lastChange = {command: "cc", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands.C = function(buf) {
+        return commands["c$"](buf);
+    };
+
+    commands.s = function(buf) {
+        buf.saveUndo();
+        commands.x(buf);
+        buf.mode = "insert";
+        buf.lastChange = {command: "s", arg: null, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    commands.S = function(buf) {
+        return commands.cc(buf);
+    };
+
+    // Generic _change handler (mirrors _delete for operator-pending)
+    commands._change = function(buf, motion, arg) {
+        var compound = "c" + motion;
+        if (commands[compound]) return commands[compound](buf, arg);
+        buf.saveUndo();
+        var range = buf.getMotionRange(motion, arg);
+        if (!range) return false;
+        buf.deleteRange(range.startRow, range.startCol, range.endRow, range.endCol);
+        buf.mode = "insert";
+        buf.lastChange = {command: compound, arg: arg, insertedText: "", _trackingInsert: true};
+        return true;
+    };
+
+    // --- Text object helpers ---
+
+    function _innerWord(buf) {
+        var line = buf.lines[buf.cursorRow], col = buf.cursorCol;
+        if (!line || col >= line.length) return null;
+        if (!isWordChar(line[col])) return null;
+        var start = col, end = col;
+        while (start > 0 && isWordChar(line[start - 1])) start--;
+        while (end < line.length - 1 && isWordChar(line[end + 1])) end++;
+        return {start: start, end: end + 1};
+    }
+
+    function _innerDelimited(buf, open, close) {
+        var line = buf.lines[buf.cursorRow], col = buf.cursorCol;
+        var start = line.lastIndexOf(open, col);
+        var end = line.indexOf(close, col);
+        // For same open/close char (like " or '), handle carefully
+        if (open === close) {
+            // Find opening quote before col
+            start = -1;
+            for (var i = col - 1; i >= 0; i--) {
+                if (line[i] === open) { start = i; break; }
+            }
+            // Find closing quote after col
+            end = -1;
+            for (var j = col; j < line.length; j++) {
+                if (line[j] === close) { end = j; break; }
+            }
+            // If cursor is on a quote, try to find the surrounding pair
+            if (start === -1 && line[col] === open) {
+                end = line.indexOf(close, col + 1);
+                start = col;
+            }
+        }
+        if (start === -1 || end === -1 || start >= end) return null;
+        return {start: start + 1, end: end};
+    }
+
+    function _aroundDelimited(buf, open, close) {
+        var line = buf.lines[buf.cursorRow], col = buf.cursorCol;
+        var start, end;
+        if (open === close) {
+            start = -1;
+            for (var i = col - 1; i >= 0; i--) {
+                if (line[i] === open) { start = i; break; }
+            }
+            end = -1;
+            for (var j = col; j < line.length; j++) {
+                if (line[j] === close) { end = j; break; }
+            }
+            if (start === -1 && line[col] === open) {
+                end = line.indexOf(close, col + 1);
+                start = col;
+            }
+        } else {
+            start = line.lastIndexOf(open, col);
+            end = line.indexOf(close, col);
+        }
+        if (start === -1 || end === -1 || start >= end) return null;
+        return {start: start, end: end + 1};
+    }
+
+    // Text object registry
+    var textObjects = {
+        "iw": _innerWord,
+        'i"': function(b) { return _innerDelimited(b, '"', '"'); },
+        "i'": function(b) { return _innerDelimited(b, "'", "'"); },
+        "i(": function(b) { return _innerDelimited(b, "(", ")"); },
+        "i)": function(b) { return _innerDelimited(b, "(", ")"); },
+        "i{": function(b) { return _innerDelimited(b, "{", "}"); },
+        "i}": function(b) { return _innerDelimited(b, "{", "}"); },
+        "i[": function(b) { return _innerDelimited(b, "[", "]"); },
+        "i]": function(b) { return _innerDelimited(b, "[", "]"); },
+        'a"': function(b) { return _aroundDelimited(b, '"', '"'); },
+        "a'": function(b) { return _aroundDelimited(b, "'", "'"); },
+        "a(": function(b) { return _aroundDelimited(b, "(", ")"); },
+        "a)": function(b) { return _aroundDelimited(b, "(", ")"); },
+        "a{": function(b) { return _aroundDelimited(b, "{", "}"); },
+        "a}": function(b) { return _aroundDelimited(b, "{", "}"); },
+        "a[": function(b) { return _aroundDelimited(b, "[", "]"); },
+        "a]": function(b) { return _aroundDelimited(b, "[", "]"); }
+    };
+
+    // Generate d/c/y + textobject commands
+    Object.keys(textObjects).forEach(function(to) {
+        commands["d" + to] = function(buf) {
+            var range = textObjects[to](buf);
+            if (!range) return false;
+            buf.saveUndo();
+            buf.lastYank = buf.lines[buf.cursorRow].substring(range.start, range.end);
+            buf.lastYankType = "char";
+            buf.deleteRange(buf.cursorRow, range.start, buf.cursorRow, range.end);
+            buf.lastChange = {command: "d" + to, arg: null, insertedText: null};
+            return true;
+        };
+        commands["c" + to] = function(buf) {
+            var range = textObjects[to](buf);
+            if (!range) return false;
+            buf.saveUndo();
+            buf.lastYank = buf.lines[buf.cursorRow].substring(range.start, range.end);
+            buf.lastYankType = "char";
+            buf.deleteRange(buf.cursorRow, range.start, buf.cursorRow, range.end);
+            buf.mode = "insert";
+            buf.lastChange = {command: "c" + to, arg: null, insertedText: "", _trackingInsert: true};
+            return true;
+        };
+        commands["y" + to] = function(buf) {
+            var range = textObjects[to](buf);
+            if (!range) return false;
+            buf.lastYank = buf.lines[buf.cursorRow].substring(range.start, range.end);
+            buf.lastYankType = "char";
+            return true;
+        };
+    });
+
+    // --- Dot repeat ---
+
+    commands["."] = function(buf) {
+        if (!buf.lastChange) return false;
+        var lc = buf.lastChange;
+        var savedTracking = lc._trackingInsert;
+        // Temporarily disable tracking so replay doesn't overwrite lastChange
+        lc._trackingInsert = false;
+        if (lc.command) {
+            buf.execCommand(lc.command, lc.arg);
+        }
+        // If it entered insert mode and text was typed, insert it
+        if (lc.insertedText) {
+            for (var i = 0; i < lc.insertedText.length; i++) {
+                if (lc.insertedText[i] === "\n") {
+                    buf.insertNewline();
+                } else {
+                    buf.insertChar(lc.insertedText[i]);
+                }
+            }
+            if (buf.mode === "insert") {
+                buf.mode = "normal";
+                if (buf.cursorCol > 0) buf.cursorCol--;
+            }
+        }
+        // Restore lastChange (replay shouldn't clobber it)
+        buf.lastChange = lc;
+        lc._trackingInsert = savedTracking;
+        return true;
+    };
+
+    // --- Macro commands ---
+
+    commands.q = function(buf, reg) {
+        if (buf.recording) {
+            buf.macros[buf.recording] = buf.macroBuffer.slice();
+            buf.recording = null;
+            buf.macroBuffer = [];
+            return true;
+        }
+        if (reg) {
+            buf.recording = reg;
+            buf.macroBuffer = [];
+            return true;
+        }
+        return false;
+    };
+
+    commands["@"] = function(buf, reg) {
+        if (!reg) return false;
+        var macro = buf.macros[reg];
+        if (!macro || macro.length === 0) return false;
+        buf.lastMacro = reg;
+        for (var i = 0; i < macro.length; i++) {
+            buf.execCommand(macro[i].cmd, macro[i].arg);
+        }
+        return true;
+    };
+
+    commands["@@"] = function(buf) {
+        if (!buf.lastMacro) return false;
+        return commands["@"](buf, buf.lastMacro);
+    };
+
+    // --- Undo / Redo ---
+
+    commands.u = function(buf) {
+        if (buf.undoStack.length === 0) return false;
+        buf.redoStack.push({
+            lines: buf.lines.map(function(l) { return l; }),
+            row: buf.cursorRow,
+            col: buf.cursorCol
+        });
+        var snap = buf.undoStack.pop();
+        buf.lines = snap.lines;
+        buf.cursorRow = snap.row;
+        buf.cursorCol = snap.col;
+        return true;
+    };
+
+    commands["ctrl-r"] = function(buf) {
+        if (buf.redoStack.length === 0) return false;
+        buf.undoStack.push({
+            lines: buf.lines.map(function(l) { return l; }),
+            row: buf.cursorRow,
+            col: buf.cursorCol
+        });
+        var snap = buf.redoStack.pop();
+        buf.lines = snap.lines;
+        buf.cursorRow = snap.row;
+        buf.cursorCol = snap.col;
+        return true;
+    };
+
+    // --- Marks ---
+
+    commands.m = function(buf, reg) {
+        if (!reg || !/[a-zA-Z]/.test(reg)) return false;
+        buf.marks[reg] = {row: buf.cursorRow, col: buf.cursorCol};
+        return true;
+    };
+
+    commands["`"] = function(buf, reg) {
+        if (!reg || !buf.marks[reg]) return false;
+        buf.cursorRow = buf.marks[reg].row;
+        buf.cursorCol = buf.marks[reg].col;
+        return true;
+    };
+
+    commands["'"] = function(buf, reg) {
+        if (!reg || !buf.marks[reg]) return false;
+        buf.cursorRow = buf.marks[reg].row;
+        var line = buf.lines[buf.cursorRow];
+        var col = 0;
+        while (col < line.length && /\s/.test(line[col])) col++;
+        buf.cursorCol = col;
+        return true;
+    };
+
     TextBuffer.prototype.execCommand = function(name, arg) {
         var fn = commands[name];
         if (!fn) return false;
-        return fn(this, arg);
+        // Track nesting depth to only record top-level calls into macro buffer
+        this._execDepth = (this._execDepth || 0) + 1;
+        var result = fn(this, arg);
+        this._execDepth--;
+        // Record to macro buffer if recording and this is a top-level call
+        if (result && this.recording && name !== "q" && this._execDepth === 0) {
+            this.macroBuffer.push({cmd: name, arg: arg});
+        }
+        return result;
     };
 
     ns.TextBuffer = TextBuffer;
@@ -964,7 +1435,7 @@ var VG = window.VG = window.VG || {};
 (function(ns) {
     "use strict";
 
-    var CHAR_ARG_CMDS = {f: true, F: true, t: true, T: true, r: true};
+    var CHAR_ARG_CMDS = {f: true, F: true, t: true, T: true, r: true, m: true, "`": true, "'": true, q: true, "@": true};
 
     var SIMPLE_CMDS = {
         h: true, j: true, k: true, l: true,
@@ -975,7 +1446,11 @@ var VG = window.VG = window.VG || {};
         x: true, "~": true,
         p: true, P: true,
         n: true, N: true,
-        "%": true
+        "%": true,
+        i: true, I: true, a: true, A: true, o: true, O: true,
+        s: true, S: true,
+        u: true, ".": true,
+        "@@": true
     };
 
     var MOTION_CMDS = {
@@ -986,14 +1461,28 @@ var VG = window.VG = window.VG || {};
         f: true, F: true, t: true, T: true
     };
 
-    var OPERATOR_CMDS = {d: true, y: true};
+    var OPERATOR_CMDS = {d: true, y: true, c: true};
+
+    // Text-object second chars — after operator+i or operator+a
+    var TEXT_OBJ_CHARS = {
+        w: true,
+        '"': true, "'": true,
+        "(": true, ")": true,
+        "{": true, "}": true,
+        "[": true, "]": true
+    };
 
     function InputHandler(opts) {
         this.onCommand = opts.onCommand;
         this.isUnlocked = opts.isUnlocked || function() { return true; };
         this.onPendingChange = opts.onPendingChange || function() {};
+        this.getMode = opts.getMode || function() { return "normal"; };
+        this.onInsertChar = opts.onInsertChar || function() {};
+        this.onInsertBackspace = opts.onInsertBackspace || function() {};
+        this.onInsertNewline = opts.onInsertNewline || function() {};
         this.pending = null;       // pending char-arg command (f, r, etc.)
-        this.operator = null;      // pending operator (d, y)
+        this.operator = null;      // pending operator (d, y, c)
+        this.textObjPrefix = null; // "i" or "a" when waiting for text-obj char
         this.countStr = "";        // accumulated count prefix
         this.searchMode = null;    // "/" or "?" when in search input
         this.searchBuffer = "";    // accumulated search text
@@ -1003,6 +1492,7 @@ var VG = window.VG = window.VG || {};
         var parts = [];
         if (this.countStr) parts.push(this.countStr);
         if (this.operator) parts.push(this.operator);
+        if (this.textObjPrefix) parts.push(this.textObjPrefix);
         if (this.pending) parts.push(this.pending);
         if (this.searchMode) parts.push(this.searchMode + this.searchBuffer);
         return parts.length > 0 ? parts.join("") : null;
@@ -1011,6 +1501,7 @@ var VG = window.VG = window.VG || {};
     InputHandler.prototype.reset = function() {
         this.pending = null;
         this.operator = null;
+        this.textObjPrefix = null;
         this.countStr = "";
         this.searchMode = null;
         this.searchBuffer = "";
@@ -1018,7 +1509,21 @@ var VG = window.VG = window.VG || {};
     };
 
     InputHandler.prototype.handleKey = function(key) {
-        // Escape always cancels everything
+        // Insert mode routing — handle before everything else
+        if (this.getMode() === "insert") {
+            if (key === "Escape") {
+                this.onCommand("escape", null);
+            } else if (key === "Backspace") {
+                this.onInsertBackspace();
+            } else if (key === "Enter") {
+                this.onInsertNewline();
+            } else if (key.length === 1) {
+                this.onInsertChar(key);
+            }
+            return;
+        }
+
+        // Escape always cancels everything (normal mode)
         if (key === "Escape") {
             this.reset();
             return;
@@ -1055,6 +1560,9 @@ var VG = window.VG = window.VG || {};
             if (op) {
                 // operator + char-arg motion: e.g., df{x}
                 this.onCommand("_" + op + cmd, key);
+            } else if (cmd === "@" && key === "@") {
+                // @@ = repeat last macro
+                this.onCommand("@@", null);
             } else {
                 for (var i = 0; i < count; i++) {
                     this.onCommand(cmd, key);
@@ -1098,14 +1606,39 @@ var VG = window.VG = window.VG || {};
             return;
         }
 
+        // Text-object prefix pending (e.g., d has been pressed, then i or a)
+        if (this.textObjPrefix) {
+            var toPrefix = this.textObjPrefix;
+            var toOp = this.operator;
+            this.textObjPrefix = null;
+            this.operator = null;
+            this.countStr = "";
+            this.onPendingChange(null);
+            if (TEXT_OBJ_CHARS[key]) {
+                // e.g., diw, di", ci(, yi[
+                this.onCommand(toOp + toPrefix + key, null);
+            }
+            // Otherwise just cancel
+            return;
+        }
+
         // With operator pending + motion
         if (this.operator) {
             var op2 = this.operator;
             var count3 = this._getCount();
+
+            // Text-object prefix: d+i or d+a (or c+i, y+i, etc.)
+            if (key === "i" || key === "a") {
+                this.textObjPrefix = key;
+                // leave operator set
+                this.onPendingChange(this.getPending());
+                return;
+            }
+
             this.operator = null;
             this.countStr = "";
 
-            if (CHAR_ARG_CMDS[key]) {
+            if (CHAR_ARG_CMDS[key] && key !== "m" && key !== "`" && key !== "'" && key !== "q" && key !== "@") {
                 // Operator + char-arg motion (e.g., df, dt)
                 this.pending = key;
                 this.operator = op2; // keep operator for when char arrives
@@ -1115,7 +1648,7 @@ var VG = window.VG = window.VG || {};
 
             if (MOTION_CMDS[key] || key === "$" || key === "0" || key === "^") {
                 this.onPendingChange(null);
-                // Compose: d+w, d+$, y+w, etc.
+                // Compose: d+w, d+$, y+w, c+w, etc.
                 var compoundCmd = op2 + key;
                 if (count3 > 1) {
                     this.onCommand("_" + op2 + "count", {motion: key, count: count3});
@@ -1296,10 +1829,15 @@ var VG = window.VG = window.VG || {};
 
     World.prototype.isCommandUnlocked = function(cmdName) {
         if (cmdName === "h" || cmdName === "j" || cmdName === "k" || cmdName === "l") return true;
-        // Compound commands: check operator (first char) for d/y prefixed commands
+        // escape is always allowed
+        if (cmdName === "escape") return true;
+        // ctrl-r always allowed
+        if (cmdName === "ctrl-r") return !!this.inventory["ctrl-r"];
+        // Compound commands: check operator (first char) for d/y/c prefixed commands
         if (cmdName.length >= 2) {
             var first = cmdName[0];
             if (first === "d" || first === "y") return !!this.inventory[first];
+            if (first === "c") return !!this.inventory["c"];
         }
         // "count" is unlocked by collecting the count keystone
         if (cmdName === "count") return !!this.inventory["count"];
@@ -1837,8 +2375,17 @@ var VG = window.VG = window.VG || {};
                 e.modeIndicator.textContent = "-- VICTORY " + stars + " --";
             } else if (world.dialogue) {
                 e.modeIndicator.textContent = "-- DIALOGUE --";
+            } else if (world.buffer && world.buffer.mode === "insert") {
+                e.modeIndicator.textContent = "-- INSERT --";
+                if (world.buffer.recording) {
+                    e.modeIndicator.textContent += " [REC @" + world.buffer.recording + "]";
+                }
             } else {
-                e.modeIndicator.textContent = "-- NORMAL --";
+                var normalText = "-- NORMAL --";
+                if (world.buffer && world.buffer.recording) {
+                    normalText += " [REC @" + world.buffer.recording + "]";
+                }
+                e.modeIndicator.textContent = normalText;
             }
         }
 
@@ -2368,6 +2915,22 @@ var VG = window.VG = window.VG || {};
         ui = new ns.UI();
         ui.init();
 
+        function afterCommand() {
+            renderer.render(world);
+            ui.update(world);
+            if (world.won && world.levelIndex < ns.LEVELS.length - 1) {
+                setTimeout(function() {
+                    world.loadLevel(world.levelIndex + 1, ns.LEVELS);
+                    var level = ns.LEVELS[world.levelIndex];
+                    if (level && level.startRow !== undefined) {
+                        world.buffer.setCursor(level.startRow, level.startCol || 0);
+                    }
+                    renderer.render(world);
+                    ui.update(world);
+                }, 800);
+            }
+        }
+
         input = new ns.InputHandler({
             onCommand: function(cmd, arg) {
                 if (world.dialogue) {
@@ -2376,26 +2939,38 @@ var VG = window.VG = window.VG || {};
                     return;
                 }
                 world.execCommand(cmd, arg);
-                renderer.render(world);
-                ui.update(world);
-
-                if (world.won && world.levelIndex < ns.LEVELS.length - 1) {
-                    setTimeout(function() {
-                        world.loadLevel(world.levelIndex + 1, ns.LEVELS);
-                        var level = ns.LEVELS[world.levelIndex];
-                        if (level && level.startRow !== undefined) {
-                            world.buffer.setCursor(level.startRow, level.startCol || 0);
-                        }
-                        renderer.render(world);
-                        ui.update(world);
-                    }, 800);
-                }
+                afterCommand();
             },
             isUnlocked: function(cmd) {
                 return world.isCommandUnlocked(cmd);
             },
             onPendingChange: function(pending) {
                 ui.showPending(pending);
+            },
+            getMode: function() {
+                return world.buffer ? world.buffer.mode : "normal";
+            },
+            onInsertChar: function(ch) {
+                if (world.buffer) {
+                    world.buffer.insertChar(ch);
+                    world.steps++;
+                    renderer.render(world);
+                    ui.update(world);
+                }
+            },
+            onInsertBackspace: function() {
+                if (world.buffer) {
+                    world.buffer.deleteCharBack();
+                    renderer.render(world);
+                    ui.update(world);
+                }
+            },
+            onInsertNewline: function() {
+                if (world.buffer) {
+                    world.buffer.insertNewline();
+                    renderer.render(world);
+                    ui.update(world);
+                }
             }
         });
 
@@ -2421,6 +2996,18 @@ var VG = window.VG = window.VG || {};
                 } else {
                     input.handleKey("Escape");
                 }
+            } else if (key === "Backspace") {
+                e.preventDefault();
+                input.handleKey("Backspace");
+            } else if (key === "Enter") {
+                e.preventDefault();
+                input.handleKey("Enter");
+            } else if (key === "r" && e.ctrlKey) {
+                e.preventDefault();
+                if (world.dialogue) return;
+                world.execCommand("ctrl-r", null);
+                renderer.render(world);
+                ui.update(world);
             }
         });
 
