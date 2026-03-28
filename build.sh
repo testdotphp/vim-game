@@ -57,10 +57,7 @@ ${CSS}
 </div>
 </div>
 <script>
-(function(){
-"use strict";
 ${JS}
-})();
 </script>
 </body>
 </html>

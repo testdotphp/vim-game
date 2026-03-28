@@ -1,4 +1,4 @@
-var VG = window.VG || {};
+var VG = window.VG = window.VG || {};
 (function(ns) {
     "use strict";
 
