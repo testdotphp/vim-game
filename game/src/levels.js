@@ -207,6 +207,203 @@ var VG = window.VG = window.VG || {};
                     text: "When you need to jump to a specific character on this line, use 'f{char}' to land on it, or 't{char}' to land just before it. 'F' and 'T' go backwards. Once you've found your target, ';' repeats the search and ',' reverses it. Hunt efficiently."
                 }
             ]
+        },
+
+        // =====================================================
+        // Level 6: First Blood
+        // Text-as-terrain. x, r, ~ editing commands.
+        // Corrupted characters litter the path.
+        // =====================================================
+        {
+            name: "First Blood",
+            par: 20,
+            keystrokeLimit: 30,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go._-~!",
+            map: [
+                "the-bufXer-holds-all",
+                "corruptXd-glyphs-lie",
+                "strewn-throXgh-lines",
+                "fix-them-alX-then-go",
+                "press-onward-to-theG"
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0, 10],
+                [1,  8],
+                [2, 11],
+                [3,  9],
+                [4,  7]
+            ],
+            keystones: [
+                {row: 0, col: 7,  command: "x", label: "x"},
+                {row: 1, col: 7,  command: "r", label: "r"},
+                {row: 2, col: 11, command: "~", label: "~"}
+            ],
+            npcs: [
+                {
+                    row: 3, col: 13,
+                    speaker: "The Surgeon",
+                    text: "Some glyphs have been corrupted. 'x' deletes the character under your cursor. 'r' replaces it with the next key you press. '~' toggles case. Use these scalpels precisely — every unnecessary keystroke costs you a star."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 7: The Grammar of Vim
+        // Text-as-terrain. d+motion (dw, de, db, dd, D).
+        // =====================================================
+        {
+            name: "The Grammar of Vim",
+            par: 22,
+            keystrokeLimit: 33,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go._- ",
+            map: [
+                "delete   extra   words   here",
+                "cut  the  double  spaces  out",
+                "prune  redundant  filler  now",
+                "trim  to  reach  the  goal  G"
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0, 10],
+                [0, 20],
+                [1, 10],
+                [2, 10],
+                [3,  7]
+            ],
+            keystones: [
+                {row: 0, col: 7,  command: "d", label: "d"},
+                {row: 1, col: 5,  command: "D", label: "D"}
+            ],
+            npcs: [
+                {
+                    row: 2, col: 20,
+                    speaker: "The Grammarian",
+                    text: "Vim speaks in sentences: operator + motion. 'd' is the delete operator. 'dw' deletes to the next word, 'de' deletes to end of word, 'db' deletes backward, 'd$' deletes to end of line. 'dd' deletes the whole line. 'D' is shorthand for 'd$'. Master the grammar, master the editor."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 8: Count On It
+        // Text-as-terrain. Numeric count prefixes (1-9).
+        // Tight par/limit forces counted motions.
+        // =====================================================
+        {
+            name: "Count On It",
+            par: 12,
+            keystrokeLimit: 18,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go._",
+            map: [
+                "one.two.three.four.five",
+                "six.seven.eight.nine.G"
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0,  4],
+                [0,  8],
+                [0, 14],
+                [0, 19],
+                [1,  4]
+            ],
+            keystones: [
+                {row: 0, col: 11, command: "count", label: "1-9"}
+            ],
+            npcs: [
+                {
+                    row: 1, col: 10,
+                    speaker: "The Accountant",
+                    text: "Prefix any motion with a number to repeat it that many times. '3w' jumps three words forward. '5l' moves five characters right. The keystroke limit here is tight — you cannot afford to tap 'w' one step at a time. Count your moves."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 9: Cut and Paste
+        // Text-as-terrain. y (yank), p/P (paste).
+        // Rearrange scrambled lines to reach the exit.
+        // =====================================================
+        {
+            name: "Cut and Paste",
+            par: 25,
+            keystrokeLimit: 38,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go._ -",
+            map: [
+                "copy-this-word-forward",
+                "yank-a-line-then-paste",
+                "put-it-after-with-p-P",
+                "navigate-to-exit-hereG"
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0,  5],
+                [0, 15],
+                [1,  7],
+                [2,  8],
+                [3,  5]
+            ],
+            keystones: [
+                {row: 0, col: 10, command: "y", label: "y"},
+                {row: 1, col: 12, command: "p", label: "p"},
+                {row: 2, col: 16, command: "P", label: "P"}
+            ],
+            npcs: [
+                {
+                    row: 3, col: 10,
+                    speaker: "The Librarian",
+                    text: "Vim keeps a register — a clipboard. 'yy' yanks the current line. 'yw' yanks to the next word start. 'p' pastes after the cursor; 'P' pastes before it. Combined with delete, you can move text anywhere. The editor is your scalpel and your glue."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 10: Seek and You Shall Find
+        // Text-as-terrain. /, ?, n, N, *, #, %.
+        // Code-like text with brackets for % practice.
+        // =====================================================
+        {
+            name: "Seek and You Shall Find",
+            par: 18,
+            keystrokeLimit: 27,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go._- ()[]{}=,;!",
+            map: [
+                "fn(foo) { return bar; }",
+                "arr[0] = fn(arr[1]);   ",
+                "if (foo == bar) { ok } ",
+                "while (ok) { seek(it) }",
+                "find.all.matches.hereG "
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0,  4],
+                [1,  4],
+                [2,  4],
+                [3,  7],
+                [4,  5]
+            ],
+            keystones: [
+                {row: 0, col: 8,  command: "/", label: "/"},
+                {row: 1, col: 9,  command: "n", label: "n"},
+                {row: 2, col: 15, command: "*", label: "*"},
+                {row: 3, col: 11, command: "%", label: "%"}
+            ],
+            npcs: [
+                {
+                    row: 4, col: 10,
+                    speaker: "The Seeker",
+                    text: "Search is your long-range weapon. '/' searches forward, '?' backward — type the pattern and press Enter. 'n' jumps to the next match, 'N' to the previous. '*' searches for the word under your cursor, '#' goes backward. '%' leaps between matching brackets. In code, these are essential."
+                }
+            ]
         }
 
     ];
