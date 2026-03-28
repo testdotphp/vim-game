@@ -103,8 +103,8 @@ var VG = window.VG = window.VG || {};
         if (!this.isCommandUnlocked(cmdName)) {
             return {moved: false, message: "Command not yet unlocked!", messageType: "warn"};
         }
-        var moved = this.buffer.execCommand(cmdName, arg);
-        if (moved) {
+        var acted = this.buffer.execCommand(cmdName, arg);
+        if (acted) {
             this.steps++;
             this.sectionSteps++;
             this._checkTile();
@@ -113,11 +113,18 @@ var VG = window.VG = window.VG || {};
             this.message = "Keystroke limit exceeded! Section reset.";
             this.messageType = "warn";
         }
-        return {moved: moved, message: this.message, messageType: this.messageType};
+        return {moved: acted, message: this.message, messageType: this.messageType};
     };
 
     World.prototype.isCommandUnlocked = function(cmdName) {
         if (cmdName === "h" || cmdName === "j" || cmdName === "k" || cmdName === "l") return true;
+        // Compound commands: check operator (first char) for d/y prefixed commands
+        if (cmdName.length >= 2) {
+            var first = cmdName[0];
+            if (first === "d" || first === "y") return !!this.inventory[first];
+        }
+        // "count" is unlocked by collecting the count keystone
+        if (cmdName === "count") return !!this.inventory["count"];
         return !!this.inventory[cmdName];
     };
 
