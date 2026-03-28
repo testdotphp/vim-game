@@ -313,6 +313,225 @@
         assert(typeof state.won === "boolean", "world getState: won is boolean");
 
         // =============================================
+        // Act II: Character editing x/r/~
+        // =============================================
+
+        var editBuf = new VG.TextBuffer(["Hello World", "foo bar"]);
+        editBuf.isWalkable = function() { return true; };
+
+        // x = delete char under cursor
+        editBuf.setCursor(0, 5); // space between Hello World
+        editBuf.execCommand("x");
+        assert(editBuf.lines[0] === "HelloWorld", "x: deleted space, got='" + editBuf.lines[0] + "'");
+
+        // r = replace char
+        editBuf.setCursor(0, 0);
+        editBuf.execCommand("r", "J");
+        assert(editBuf.lines[0] === "JelloWorld", "r J: replaced H->J, got='" + editBuf.lines[0] + "'");
+
+        // ~ = toggle case
+        editBuf.setCursor(0, 0);
+        editBuf.execCommand("~");
+        assert(editBuf.lines[0] === "jelloWorld", "~: J->j, got='" + editBuf.lines[0] + "'");
+        assert(editBuf.cursorCol === 1, "~: cursor advances to col 1");
+
+        editBuf.setCursor(0, 5);
+        editBuf.execCommand("~");
+        assert(editBuf.lines[0] === "jelloworld", "~: W->w at col 5, got='" + editBuf.lines[0] + "'");
+
+        // x on last char adjusts cursor
+        var xBuf = new VG.TextBuffer(["abc"]);
+        xBuf.isWalkable = function() { return true; };
+        xBuf.setCursor(0, 2);
+        xBuf.execCommand("x");
+        assert(xBuf.lines[0] === "ab", "x: last char deleted, got='" + xBuf.lines[0] + "'");
+        assert(xBuf.cursorCol === 1, "x: cursor adjusted after last char delete, got=" + xBuf.cursorCol);
+
+        // =============================================
+        // Act II: Delete operator d+motion, dd, D
+        // =============================================
+
+        var delBuf = new VG.TextBuffer(["hello world foo", "bar baz qux", "end line"]);
+        delBuf.isWalkable = function() { return true; };
+
+        // dw = delete word
+        delBuf.setCursor(0, 0);
+        delBuf.execCommand("dw");
+        assert(delBuf.lines[0] === "world foo", "dw: deleted 'hello ', got='" + delBuf.lines[0] + "'");
+
+        // d$ = delete to end of line
+        delBuf.setCursor(0, 5);
+        delBuf.execCommand("d$");
+        assert(delBuf.lines[0] === "world", "d$: deleted ' foo', got='" + delBuf.lines[0] + "'");
+
+        // dd = delete entire line
+        delBuf.setCursor(0, 0);
+        delBuf.execCommand("dd");
+        assert(delBuf.lines.length === 2, "dd: 3->2 lines, got=" + delBuf.lines.length);
+        assert(delBuf.lines[0] === "bar baz qux", "dd: first line is now 'bar baz qux', got='" + delBuf.lines[0] + "'");
+
+        // D = delete to end of line (alias for d$)
+        var dBuf2 = new VG.TextBuffer(["abcdef"]);
+        dBuf2.isWalkable = function() { return true; };
+        dBuf2.setCursor(0, 2);
+        dBuf2.execCommand("D");
+        assert(dBuf2.lines[0] === "ab", "D: deleted from col 2 to end, got='" + dBuf2.lines[0] + "'");
+
+        // dd saves to lastYank
+        var ddYankBuf = new VG.TextBuffer(["save me", "next line"]);
+        ddYankBuf.isWalkable = function() { return true; };
+        ddYankBuf.setCursor(0, 0);
+        ddYankBuf.execCommand("dd");
+        assert(ddYankBuf.lastYank === "save me", "dd: saves to lastYank, got='" + ddYankBuf.lastYank + "'");
+        assert(ddYankBuf.lastYankType === "line", "dd: lastYankType is 'line'");
+
+        // =============================================
+        // Act II: Operator-pending input
+        // =============================================
+
+        var inputLog = [];
+        var handler2 = new VG.InputHandler({
+            onCommand: function(cmd, arg) { inputLog.push({cmd: cmd, arg: arg}); },
+            isUnlocked: function() { return true; }
+        });
+
+        inputLog = [];
+        handler2.handleKey("d");
+        assert(handler2.getPending() === "d", "input: d enters operator-pending, got='" + handler2.getPending() + "'");
+        handler2.handleKey("w");
+        assert(inputLog.length === 1 && inputLog[0].cmd === "dw", "input: d+w dispatches 'dw', got=" + (inputLog[0] && inputLog[0].cmd));
+
+        inputLog = [];
+        handler2.handleKey("d");
+        handler2.handleKey("d");
+        assert(inputLog.length === 1 && inputLog[0].cmd === "dd", "input: dd dispatches 'dd', got=" + (inputLog[0] && inputLog[0].cmd));
+
+        inputLog = [];
+        handler2.handleKey("d");
+        handler2.handleKey("$");
+        assert(inputLog.length === 1 && inputLog[0].cmd === "d$", "input: d+$ dispatches 'd$', got=" + (inputLog[0] && inputLog[0].cmd));
+
+        // Escape cancels operator
+        inputLog = [];
+        handler2.handleKey("d");
+        handler2.handleKey("Escape");
+        assert(inputLog.length === 0, "input: Escape cancels operator-pending");
+        assert(handler2.getPending() === null, "input: pending cleared after Escape");
+
+        // =============================================
+        // Act II: Count prefixes
+        // =============================================
+
+        inputLog = [];
+        handler2.isUnlocked = function(cmd) { return true; };
+        handler2.handleKey("3");
+        handler2.handleKey("w");
+        assert(inputLog.length === 3, "input: 3w dispatches w three times, got=" + inputLog.length);
+        assert(inputLog[0].cmd === "w", "input: 3w first dispatch is 'w'");
+
+        inputLog = [];
+        handler2.handleKey("2");
+        handler2.handleKey("j");
+        assert(inputLog.length === 2, "input: 2j dispatches j twice, got=" + inputLog.length);
+
+        // =============================================
+        // Act II: Yank and Paste
+        // =============================================
+
+        var ypBuf = new VG.TextBuffer(["hello world", "foo bar", "baz qux"]);
+        ypBuf.isWalkable = function() { return true; };
+
+        // yy = yank line
+        ypBuf.setCursor(0, 0);
+        ypBuf.execCommand("yy");
+        assert(ypBuf.lastYank === "hello world", "yy: yanked line, got='" + ypBuf.lastYank + "'");
+        assert(ypBuf.lastYankType === "line", "yy: yank type is line");
+
+        // p = paste after (line paste inserts below)
+        ypBuf.execCommand("p");
+        assert(ypBuf.lines.length === 4, "p: 3->4 lines after line paste, got=" + ypBuf.lines.length);
+        assert(ypBuf.lines[1] === "hello world", "p: pasted line below, got='" + ypBuf.lines[1] + "'");
+        assert(ypBuf.cursorRow === 1, "p: cursor on pasted line, got=" + ypBuf.cursorRow);
+
+        // yw = yank word
+        var ywBuf = new VG.TextBuffer(["hello world"]);
+        ywBuf.isWalkable = function() { return true; };
+        ywBuf.setCursor(0, 0);
+        ywBuf.execCommand("yw");
+        assert(ywBuf.lastYank === "hello ", "yw: yanked 'hello ', got='" + ywBuf.lastYank + "'");
+        assert(ywBuf.lastYankType === "char", "yw: yank type is char");
+
+        // p with char yank = insert after cursor
+        ywBuf.setCursor(0, 10); // on 'd' (last char)
+        ywBuf.execCommand("p");
+        assert(ywBuf.lines[0] === "hello worldhello ", "p: pasted 'hello ' after cursor, got='" + ywBuf.lines[0] + "'");
+
+        // P = paste before cursor
+        var pBuf = new VG.TextBuffer(["abc"]);
+        pBuf.isWalkable = function() { return true; };
+        pBuf.lastYank = "XY";
+        pBuf.lastYankType = "char";
+        pBuf.setCursor(0, 1);
+        pBuf.execCommand("P");
+        assert(pBuf.lines[0] === "aXYbc", "P: pasted before cursor, got='" + pBuf.lines[0] + "'");
+
+        // =============================================
+        // Act II: Search commands / ? n N * # %
+        // =============================================
+
+        var sBuf = new VG.TextBuffer(["foo bar foo", "baz foo end", "(hello [world])"]);
+        sBuf.isWalkable = function() { return true; };
+
+        // / forward search
+        sBuf.setCursor(0, 0);
+        sBuf.execCommand("/", "foo");
+        assert(sBuf.cursorRow === 0 && sBuf.cursorCol === 8,
+            "/foo: jumped to second foo, got=" + sBuf.cursorRow + "," + sBuf.cursorCol);
+
+        // n = next match
+        sBuf.execCommand("n");
+        assert(sBuf.cursorRow === 1 && sBuf.cursorCol === 4,
+            "n: next foo on line 1, got=" + sBuf.cursorRow + "," + sBuf.cursorCol);
+
+        // N = previous match
+        sBuf.execCommand("N");
+        assert(sBuf.cursorRow === 0 && sBuf.cursorCol === 8,
+            "N: prev match, got=" + sBuf.cursorRow + "," + sBuf.cursorCol);
+
+        // * = search word under cursor
+        sBuf.setCursor(0, 0); // on "foo"
+        sBuf.execCommand("*");
+        assert(sBuf.cursorCol === 8,
+            "*: next 'foo', got col=" + sBuf.cursorCol);
+
+        // % = bracket matching
+        sBuf.setCursor(2, 0); // on "("
+        sBuf.execCommand("%");
+        assert(sBuf.cursorCol === 14,
+            "%: ( -> ) at col 14, got=" + sBuf.cursorCol);
+        sBuf.execCommand("%");
+        assert(sBuf.cursorCol === 0,
+            "%: ) -> ( at col 0, got=" + sBuf.cursorCol);
+
+        // ? = backward search
+        var sBuf2 = new VG.TextBuffer(["aaa bbb aaa"]);
+        sBuf2.isWalkable = function() { return true; };
+        sBuf2.setCursor(0, 10);
+        sBuf2.execCommand("?", "aaa");
+        assert(sBuf2.cursorCol === 8, "?: backward search found 'aaa' at col 8, got=" + sBuf2.cursorCol);
+
+        // Search input mode dispatches correctly
+        inputLog = [];
+        handler2.handleKey("/");
+        assert(handler2.getPending() !== null, "input: / enters search mode");
+        handler2.handleKey("f");
+        handler2.handleKey("o");
+        handler2.handleKey("o");
+        handler2.handleKey("Enter");
+        assert(inputLog.length === 1 && inputLog[0].cmd === "/" && inputLog[0].arg === "foo",
+            "input: search dispatches / with pattern 'foo', got cmd=" + (inputLog[0] && inputLog[0].cmd) + " arg=" + (inputLog[0] && inputLog[0].arg));
+
+        // =============================================
         // Results
         // =============================================
 
