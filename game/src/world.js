@@ -117,19 +117,54 @@ var VG = window.VG = window.VG || {};
     };
 
     World.prototype.isCommandUnlocked = function(cmdName) {
+        // Basic movement is always available
         if (cmdName === "h" || cmdName === "j" || cmdName === "k" || cmdName === "l") return true;
         // escape is always allowed
         if (cmdName === "escape") return true;
-        // ctrl-r always allowed
+
+        // ctrl-r (redo) — gated on inventory
         if (cmdName === "ctrl-r") return !!this.inventory["ctrl-r"];
-        // Compound commands: check operator (first char) for d/y/c prefixed commands
-        if (cmdName.length >= 2) {
-            var first = cmdName[0];
+
+        // Undo
+        if (cmdName === "u") return !!this.inventory["u"];
+
+        // Dot repeat
+        if (cmdName === ".") return !!this.inventory["."];
+
+        // Macros: q (record), @ (play), @@ (repeat last)
+        if (cmdName === "q" || cmdName === "@" || cmdName === "@@") return !!this.inventory["q"];
+
+        // Marks: m (set), ` (jump exact), ' (jump line)
+        if (cmdName === "m" || cmdName === "`" || cmdName === "'") return !!this.inventory["m"];
+
+        // Insert mode entry commands — all gated on inventory for the specific command
+        // i, I, a, A, o, O, s, S each need their own keystone
+        // (treat i/a as the base gates; A/I/O/S gate on their lowercase counterpart)
+        if (cmdName === "i" || cmdName === "I") return !!this.inventory["i"];
+        if (cmdName === "a" || cmdName === "A") return !!this.inventory["a"];
+        if (cmdName === "o" || cmdName === "O") return !!this.inventory["o"];
+        if (cmdName === "s" || cmdName === "S") return !!this.inventory["s"];
+
+        // "count" is unlocked by collecting the count keystone — check before compound handler
+        // because "count" starts with 'c' and would otherwise match the c-operator branch
+        if (cmdName === "count") return !!this.inventory["count"];
+
+        // Compound commands starting with _ are internal: _dcount, _dfw, etc.
+        // Strip leading _ for compound internal forms
+        var name = cmdName;
+        if (name[0] === "_") name = name.slice(1);
+
+        // Compound commands: d/y/c prefixed (dw, de, dd, diw, di", cw, etc.)
+        if (name.length >= 2) {
+            var first = name[0];
             if (first === "d" || first === "y") return !!this.inventory[first];
             if (first === "c") return !!this.inventory["c"];
         }
-        // "count" is unlocked by collecting the count keystone
-        if (cmdName === "count") return !!this.inventory["count"];
+
+        // Text objects used standalone (diw, di", ci(, yi[, etc.) — require both
+        // the operator AND the text-object awareness; operator check covers this since
+        // text objects are always compound (diw = d + iw) and fall through the block above.
+
         return !!this.inventory[cmdName];
     };
 
