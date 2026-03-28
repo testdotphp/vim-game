@@ -601,6 +601,355 @@ var VG = window.VG = window.VG || {};
         return result;
     };
 
+    // --- Character editing x/r/~ ---
+
+    commands.x = function(buf) {
+        var line = buf.lines[buf.cursorRow];
+        if (buf.cursorCol >= line.length) return false;
+        buf.lines[buf.cursorRow] = line.substring(0, buf.cursorCol) + line.substring(buf.cursorCol + 1);
+        // If cursor is now past end, adjust
+        if (buf.cursorCol >= buf.lines[buf.cursorRow].length && buf.cursorCol > 0) {
+            buf.cursorCol = buf.lines[buf.cursorRow].length - 1;
+        }
+        return true;
+    };
+
+    commands.r = function(buf, ch) {
+        if (!ch) return false;
+        var line = buf.lines[buf.cursorRow];
+        if (buf.cursorCol >= line.length) return false;
+        buf.lines[buf.cursorRow] = line.substring(0, buf.cursorCol) + ch + line.substring(buf.cursorCol + 1);
+        return true;
+    };
+
+    commands["~"] = function(buf) {
+        var line = buf.lines[buf.cursorRow];
+        if (buf.cursorCol >= line.length) return false;
+        var ch = line[buf.cursorCol];
+        var toggled = ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase();
+        buf.lines[buf.cursorRow] = line.substring(0, buf.cursorCol) + toggled + line.substring(buf.cursorCol + 1);
+        // ~ advances cursor in vim
+        if (buf.cursorCol < buf.lines[buf.cursorRow].length - 1) buf.cursorCol++;
+        return true;
+    };
+
+    // --- Motion range helper (for operator+motion composition) ---
+
+    /**
+     * Get the range that a motion would cover from current cursor position.
+     * Returns {startRow, startCol, endRow, endCol} or null if motion fails.
+     * The range is inclusive of start, exclusive of end (like a slice).
+     */
+    TextBuffer.prototype.getMotionRange = function(motion, arg) {
+        var startRow = this.cursorRow;
+        var startCol = this.cursorCol;
+        // Save cursor, execute motion, capture end, restore
+        var savedRow = this.cursorRow;
+        var savedCol = this.cursorCol;
+        var moved = this.execCommand(motion, arg);
+        if (!moved) {
+            this.cursorRow = savedRow;
+            this.cursorCol = savedCol;
+            return null;
+        }
+        var endRow = this.cursorRow;
+        var endCol = this.cursorCol;
+        // Restore cursor
+        this.cursorRow = savedRow;
+        this.cursorCol = savedCol;
+
+        // Normalize: start before end
+        if (endRow < startRow || (endRow === startRow && endCol < startCol)) {
+            var tmp = {r: startRow, c: startCol};
+            startRow = endRow; startCol = endCol;
+            endRow = tmp.r; endCol = tmp.c;
+        }
+
+        return {startRow: startRow, startCol: startCol, endRow: endRow, endCol: endCol};
+    };
+
+    /**
+     * Delete text in a range (same line or multi-line).
+     */
+    TextBuffer.prototype.deleteRange = function(startRow, startCol, endRow, endCol) {
+        if (startRow === endRow) {
+            // Same line: delete from startCol to endCol (exclusive)
+            var line = this.lines[startRow];
+            this.lines[startRow] = line.substring(0, startCol) + line.substring(endCol);
+            this.cursorRow = startRow;
+            this.cursorCol = Math.min(startCol, this.lines[startRow].length - 1);
+            if (this.cursorCol < 0) this.cursorCol = 0;
+            return line.substring(startCol, endCol);
+        }
+        // Multi-line: delete from startCol on startRow through endCol on endRow
+        var deleted = [];
+        deleted.push(this.lines[startRow].substring(startCol));
+        for (var r = startRow + 1; r < endRow; r++) {
+            deleted.push(this.lines[r]);
+        }
+        deleted.push(this.lines[endRow].substring(0, endCol));
+
+        var before = this.lines[startRow].substring(0, startCol);
+        var after = this.lines[endRow].substring(endCol);
+        this.lines.splice(startRow, endRow - startRow + 1, before + after);
+        this.cursorRow = startRow;
+        this.cursorCol = Math.min(startCol, this.lines[startRow].length - 1);
+        if (this.cursorCol < 0) this.cursorCol = 0;
+        return deleted.join("\n");
+    };
+
+    /**
+     * Delete an entire line. Returns the deleted line text.
+     */
+    TextBuffer.prototype.deleteLine = function(row) {
+        if (row < 0 || row >= this.lines.length) return null;
+        var deleted = this.lines.splice(row, 1)[0];
+        if (this.lines.length === 0) this.lines.push("");
+        if (this.cursorRow >= this.lines.length) {
+            this.cursorRow = this.lines.length - 1;
+        }
+        this.cursorCol = Math.min(this.cursorCol, this.lines[this.cursorRow].length - 1);
+        if (this.cursorCol < 0) this.cursorCol = 0;
+        return deleted;
+    };
+
+    // --- Delete operator commands ---
+
+    commands.dw = function(buf) {
+        var range = buf.getMotionRange("w");
+        if (!range) return false;
+        buf.deleteRange(range.startRow, range.startCol, range.endRow, range.endCol);
+        return true;
+    };
+
+    commands.de = function(buf) {
+        var range = buf.getMotionRange("e");
+        if (!range) return false;
+        // e is inclusive — delete through the end char
+        buf.deleteRange(range.startRow, range.startCol, range.endRow, range.endCol + 1);
+        return true;
+    };
+
+    commands.db = function(buf) {
+        var range = buf.getMotionRange("b");
+        if (!range) return false;
+        buf.deleteRange(range.startRow, range.startCol, range.endRow, range.endCol);
+        return true;
+    };
+
+    commands["d$"] = function(buf) {
+        var line = buf.lines[buf.cursorRow];
+        buf.lastYank = line.substring(buf.cursorCol);
+        buf.lastYankType = "char";
+        buf.lines[buf.cursorRow] = line.substring(0, buf.cursorCol);
+        if (buf.cursorCol > 0) buf.cursorCol--;
+        return true;
+    };
+
+    commands["d0"] = function(buf) {
+        var line = buf.lines[buf.cursorRow];
+        buf.lines[buf.cursorRow] = line.substring(buf.cursorCol);
+        buf.cursorCol = 0;
+        return true;
+    };
+
+    commands.dd = function(buf) {
+        buf.lastYank = buf.lines[buf.cursorRow];
+        buf.lastYankType = "line";
+        buf.deleteLine(buf.cursorRow);
+        return true;
+    };
+
+    commands.D = function(buf) {
+        return commands["d$"](buf);
+    };
+
+    // Generic d+motion handler (called by input system)
+    commands._delete = function(buf, motion, arg) {
+        var compound = "d" + motion;
+        if (commands[compound]) return commands[compound](buf, arg);
+        // Fallback: compute range from motion
+        var range = buf.getMotionRange(motion, arg);
+        if (!range) return false;
+        buf.deleteRange(range.startRow, range.startCol, range.endRow, range.endCol);
+        return true;
+    };
+
+    // --- Yank and Paste ---
+
+    commands.yy = function(buf) {
+        buf.lastYank = buf.lines[buf.cursorRow];
+        buf.lastYankType = "line";
+        return true;
+    };
+
+    commands.yw = function(buf) {
+        var range = buf.getMotionRange("w");
+        if (!range) return false;
+        buf.lastYank = buf.lines[range.startRow].substring(range.startCol, range.endCol);
+        buf.lastYankType = "char";
+        return true;
+    };
+
+    commands.ye = function(buf) {
+        var range = buf.getMotionRange("e");
+        if (!range) return false;
+        buf.lastYank = buf.lines[range.startRow].substring(range.startCol, range.endCol + 1);
+        buf.lastYankType = "char";
+        return true;
+    };
+
+    commands["y$"] = function(buf) {
+        buf.lastYank = buf.lines[buf.cursorRow].substring(buf.cursorCol);
+        buf.lastYankType = "char";
+        return true;
+    };
+
+    commands.p = function(buf) {
+        if (!buf.lastYank) return false;
+        if (buf.lastYankType === "line") {
+            buf.lines.splice(buf.cursorRow + 1, 0, buf.lastYank);
+            buf.cursorRow++;
+            buf.cursorCol = 0;
+        } else {
+            var line = buf.lines[buf.cursorRow];
+            var insertCol = buf.cursorCol + 1;
+            buf.lines[buf.cursorRow] = line.substring(0, insertCol) + buf.lastYank + line.substring(insertCol);
+            buf.cursorCol = insertCol;
+        }
+        return true;
+    };
+
+    commands.P = function(buf) {
+        if (!buf.lastYank) return false;
+        if (buf.lastYankType === "line") {
+            buf.lines.splice(buf.cursorRow, 0, buf.lastYank);
+            buf.cursorCol = 0;
+        } else {
+            var line = buf.lines[buf.cursorRow];
+            buf.lines[buf.cursorRow] = line.substring(0, buf.cursorCol) + buf.lastYank + line.substring(buf.cursorCol);
+        }
+        return true;
+    };
+
+    // --- Search ---
+
+    commands["/"] = function(buf, pattern) {
+        if (!pattern) return false;
+        buf.lastSearch = {pattern: pattern, direction: "forward"};
+        buf.searchMatches = _findAllMatches(buf, pattern);
+        return _jumpToNextMatch(buf, "forward");
+    };
+
+    commands["?"] = function(buf, pattern) {
+        if (!pattern) return false;
+        buf.lastSearch = {pattern: pattern, direction: "backward"};
+        buf.searchMatches = _findAllMatches(buf, pattern);
+        return _jumpToNextMatch(buf, "backward");
+    };
+
+    commands.n = function(buf) {
+        if (!buf.lastSearch) return false;
+        return _jumpToNextMatch(buf, buf.lastSearch.direction);
+    };
+
+    commands.N = function(buf) {
+        if (!buf.lastSearch) return false;
+        var opp = buf.lastSearch.direction === "forward" ? "backward" : "forward";
+        return _jumpToNextMatch(buf, opp);
+    };
+
+    commands["*"] = function(buf) {
+        var word = _wordUnderCursor(buf);
+        if (!word) return false;
+        buf.lastSearch = {pattern: word, direction: "forward"};
+        buf.searchMatches = _findAllMatches(buf, word);
+        return _jumpToNextMatch(buf, "forward");
+    };
+
+    commands["#"] = function(buf) {
+        var word = _wordUnderCursor(buf);
+        if (!word) return false;
+        buf.lastSearch = {pattern: word, direction: "backward"};
+        buf.searchMatches = _findAllMatches(buf, word);
+        return _jumpToNextMatch(buf, "backward");
+    };
+
+    commands["%"] = function(buf) {
+        var ch = buf.charAt(buf.cursorRow, buf.cursorCol);
+        var pairs = {"(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{"};
+        if (!pairs[ch]) return false;
+        var target = pairs[ch];
+        var forward = "([{".indexOf(ch) !== -1;
+        var depth = 1;
+        var r = buf.cursorRow, c = buf.cursorCol;
+        while (depth > 0) {
+            if (forward) { c++; } else { c--; }
+            if (c >= buf.lineLen(r)) { r++; c = 0; }
+            if (c < 0) { r--; if (r < 0) return false; c = buf.lineLen(r) - 1; }
+            if (r >= buf.lines.length || r < 0) return false;
+            var cc = buf.charAt(r, c);
+            if (cc === ch) depth++;
+            if (cc === target) depth--;
+        }
+        buf.cursorRow = r;
+        buf.cursorCol = c;
+        return true;
+    };
+
+    function _findAllMatches(buf, pattern) {
+        var matches = [];
+        for (var r = 0; r < buf.lines.length; r++) {
+            var idx = -1;
+            while ((idx = buf.lines[r].indexOf(pattern, idx + 1)) !== -1) {
+                matches.push({row: r, col: idx});
+            }
+        }
+        return matches;
+    }
+
+    function _jumpToNextMatch(buf, direction) {
+        if (!buf.searchMatches || buf.searchMatches.length === 0) return false;
+        var matches = buf.searchMatches;
+        if (direction === "forward") {
+            for (var i = 0; i < matches.length; i++) {
+                var m = matches[i];
+                if (m.row > buf.cursorRow || (m.row === buf.cursorRow && m.col > buf.cursorCol)) {
+                    buf.cursorRow = m.row;
+                    buf.cursorCol = m.col;
+                    return true;
+                }
+            }
+            // Wrap around
+            buf.cursorRow = matches[0].row;
+            buf.cursorCol = matches[0].col;
+            return true;
+        } else {
+            for (var j = matches.length - 1; j >= 0; j--) {
+                var m2 = matches[j];
+                if (m2.row < buf.cursorRow || (m2.row === buf.cursorRow && m2.col < buf.cursorCol)) {
+                    buf.cursorRow = m2.row;
+                    buf.cursorCol = m2.col;
+                    return true;
+                }
+            }
+            // Wrap around
+            buf.cursorRow = matches[matches.length - 1].row;
+            buf.cursorCol = matches[matches.length - 1].col;
+            return true;
+        }
+    }
+
+    function _wordUnderCursor(buf) {
+        var line = buf.lines[buf.cursorRow];
+        var col = buf.cursorCol;
+        if (!isWordChar(line[col])) return null;
+        var start = col, end = col;
+        while (start > 0 && isWordChar(line[start - 1])) start--;
+        while (end < line.length - 1 && isWordChar(line[end + 1])) end++;
+        return line.substring(start, end + 1);
+    }
+
     TextBuffer.prototype.execCommand = function(name, arg) {
         var fn = commands[name];
         if (!fn) return false;
@@ -623,49 +972,205 @@ var VG = window.VG = window.VG || {};
         W: true, E: true, B: true,
         "0": true, "^": true, "$": true,
         ";": true, ",": true,
-        x: true, "~": true
+        x: true, "~": true,
+        p: true, P: true,
+        n: true, N: true,
+        "%": true
     };
+
+    var MOTION_CMDS = {
+        h: true, j: true, k: true, l: true,
+        w: true, e: true, b: true,
+        W: true, E: true, B: true,
+        "0": true, "^": true, "$": true,
+        f: true, F: true, t: true, T: true
+    };
+
+    var OPERATOR_CMDS = {d: true, y: true};
 
     function InputHandler(opts) {
         this.onCommand = opts.onCommand;
         this.isUnlocked = opts.isUnlocked || function() { return true; };
         this.onPendingChange = opts.onPendingChange || function() {};
-        this.pending = null;
+        this.pending = null;       // pending char-arg command (f, r, etc.)
+        this.operator = null;      // pending operator (d, y)
+        this.countStr = "";        // accumulated count prefix
+        this.searchMode = null;    // "/" or "?" when in search input
+        this.searchBuffer = "";    // accumulated search text
     }
 
     InputHandler.prototype.getPending = function() {
-        return this.pending;
+        var parts = [];
+        if (this.countStr) parts.push(this.countStr);
+        if (this.operator) parts.push(this.operator);
+        if (this.pending) parts.push(this.pending);
+        if (this.searchMode) parts.push(this.searchMode + this.searchBuffer);
+        return parts.length > 0 ? parts.join("") : null;
     };
 
     InputHandler.prototype.reset = function() {
         this.pending = null;
+        this.operator = null;
+        this.countStr = "";
+        this.searchMode = null;
+        this.searchBuffer = "";
         this.onPendingChange(null);
     };
 
     InputHandler.prototype.handleKey = function(key) {
+        // Escape always cancels everything
         if (key === "Escape") {
             this.reset();
             return;
         }
 
+        // Search input mode
+        if (this.searchMode) {
+            if (key === "Enter") {
+                var mode = this.searchMode;
+                var pattern = this.searchBuffer;
+                this.searchMode = null;
+                this.searchBuffer = "";
+                this.onPendingChange(null);
+                if (pattern) this.onCommand(mode, pattern);
+            } else if (key === "Backspace") {
+                this.searchBuffer = this.searchBuffer.slice(0, -1);
+                this.onPendingChange(this.getPending());
+            } else if (key.length === 1) {
+                this.searchBuffer += key;
+                this.onPendingChange(this.getPending());
+            }
+            return;
+        }
+
+        // Pending char-arg command (f, r, etc.) — after operator or standalone
         if (this.pending) {
             var cmd = this.pending;
+            var op = this.operator;
+            var count = this._getCount();
             this.pending = null;
+            this.operator = null;
+            this.countStr = "";
             this.onPendingChange(null);
-            this.onCommand(cmd, key);
+            if (op) {
+                // operator + char-arg motion: e.g., df{x}
+                this.onCommand("_" + op + cmd, key);
+            } else {
+                for (var i = 0; i < count; i++) {
+                    this.onCommand(cmd, key);
+                }
+            }
             return;
         }
 
+        // Count prefix accumulation (digits 1-9, or 0 after other digits)
+        if (/[1-9]/.test(key) || (key === "0" && this.countStr.length > 0)) {
+            if (this.isUnlocked("count")) {
+                this.countStr += key;
+                this.onPendingChange(this.getPending());
+                return;
+            }
+        }
+
+        // Search mode entry
+        if ((key === "/" || key === "?") && this.isUnlocked(key)) {
+            this.searchMode = key;
+            this.searchBuffer = "";
+            this.onPendingChange(this.getPending());
+            return;
+        }
+
+        // Operator commands (d, y)
+        if (OPERATOR_CMDS[key] && this.isUnlocked(key)) {
+            if (this.operator === key) {
+                // Double press: dd, yy
+                var count2 = this._getCount();
+                this.operator = null;
+                this.countStr = "";
+                this.onPendingChange(null);
+                for (var j = 0; j < count2; j++) {
+                    this.onCommand(key + key, null);
+                }
+                return;
+            }
+            this.operator = key;
+            this.onPendingChange(this.getPending());
+            return;
+        }
+
+        // With operator pending + motion
+        if (this.operator) {
+            var op2 = this.operator;
+            var count3 = this._getCount();
+            this.operator = null;
+            this.countStr = "";
+
+            if (CHAR_ARG_CMDS[key]) {
+                // Operator + char-arg motion (e.g., df, dt)
+                this.pending = key;
+                this.operator = op2; // keep operator for when char arrives
+                this.onPendingChange(this.getPending());
+                return;
+            }
+
+            if (MOTION_CMDS[key] || key === "$" || key === "0" || key === "^") {
+                this.onPendingChange(null);
+                // Compose: d+w, d+$, y+w, etc.
+                var compoundCmd = op2 + key;
+                if (count3 > 1) {
+                    this.onCommand("_" + op2 + "count", {motion: key, count: count3});
+                } else {
+                    this.onCommand(compoundCmd, null);
+                }
+                return;
+            }
+
+            // Not a valid motion — cancel operator
+            this.onPendingChange(null);
+            return;
+        }
+
+        // Char-arg commands (f, F, t, T, r)
         if (CHAR_ARG_CMDS[key] && this.isUnlocked(key)) {
             this.pending = key;
-            this.onPendingChange(key);
+            this.onPendingChange(this.getPending());
             return;
         }
 
-        if ((SIMPLE_CMDS[key] || CHAR_ARG_CMDS[key]) && this.isUnlocked(key)) {
+        // Simple commands with count
+        if (SIMPLE_CMDS[key] && this.isUnlocked(key)) {
+            var count4 = this._getCount();
+            this.countStr = "";
+            this.onPendingChange(null);
+            for (var k = 0; k < count4; k++) {
+                this.onCommand(key, null);
+            }
+            return;
+        }
+
+        // D is a simple command (delete to end of line)
+        if (key === "D" && this.isUnlocked("D")) {
+            this.countStr = "";
+            this.onPendingChange(null);
+            this.onCommand("D", null);
+            return;
+        }
+
+        // * and # (word search)
+        if ((key === "*" || key === "#") && this.isUnlocked(key)) {
+            this.countStr = "";
+            this.onPendingChange(null);
             this.onCommand(key, null);
             return;
         }
+
+        // Unrecognized — ignore
+        this.countStr = "";
+    };
+
+    InputHandler.prototype._getCount = function() {
+        var c = parseInt(this.countStr, 10);
+        return (c > 0) ? c : 1;
     };
 
     ns.InputHandler = InputHandler;
@@ -776,8 +1281,8 @@ var VG = window.VG = window.VG || {};
         if (!this.isCommandUnlocked(cmdName)) {
             return {moved: false, message: "Command not yet unlocked!", messageType: "warn"};
         }
-        var moved = this.buffer.execCommand(cmdName, arg);
-        if (moved) {
+        var acted = this.buffer.execCommand(cmdName, arg);
+        if (acted) {
             this.steps++;
             this.sectionSteps++;
             this._checkTile();
@@ -786,11 +1291,18 @@ var VG = window.VG = window.VG || {};
             this.message = "Keystroke limit exceeded! Section reset.";
             this.messageType = "warn";
         }
-        return {moved: moved, message: this.message, messageType: this.messageType};
+        return {moved: acted, message: this.message, messageType: this.messageType};
     };
 
     World.prototype.isCommandUnlocked = function(cmdName) {
         if (cmdName === "h" || cmdName === "j" || cmdName === "k" || cmdName === "l") return true;
+        // Compound commands: check operator (first char) for d/y prefixed commands
+        if (cmdName.length >= 2) {
+            var first = cmdName[0];
+            if (first === "d" || first === "y") return !!this.inventory[first];
+        }
+        // "count" is unlocked by collecting the count keystone
+        if (cmdName === "count") return !!this.inventory["count"];
         return !!this.inventory[cmdName];
     };
 
@@ -1636,6 +2148,203 @@ var VG = window.VG = window.VG || {};
                     row: 2, col: 13,
                     speaker: "The Hunter",
                     text: "When you need to jump to a specific character on this line, use 'f{char}' to land on it, or 't{char}' to land just before it. 'F' and 'T' go backwards. Once you've found your target, ';' repeats the search and ',' reverses it. Hunt efficiently."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 6: First Blood
+        // Text-as-terrain. x, r, ~ editing commands.
+        // Corrupted characters litter the path.
+        // =====================================================
+        {
+            name: "First Blood",
+            par: 20,
+            keystrokeLimit: 30,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go._-~!",
+            map: [
+                "the-bufXer-holds-all",
+                "corruptXd-glyphs-lie",
+                "strewn-throXgh-lines",
+                "fix-them-alX-then-go",
+                "press-onward-to-theG"
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0, 10],
+                [1,  8],
+                [2, 11],
+                [3,  9],
+                [4,  7]
+            ],
+            keystones: [
+                {row: 0, col: 7,  command: "x", label: "x"},
+                {row: 1, col: 7,  command: "r", label: "r"},
+                {row: 2, col: 11, command: "~", label: "~"}
+            ],
+            npcs: [
+                {
+                    row: 3, col: 13,
+                    speaker: "The Surgeon",
+                    text: "Some glyphs have been corrupted. 'x' deletes the character under your cursor. 'r' replaces it with the next key you press. '~' toggles case. Use these scalpels precisely — every unnecessary keystroke costs you a star."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 7: The Grammar of Vim
+        // Text-as-terrain. d+motion (dw, de, db, dd, D).
+        // =====================================================
+        {
+            name: "The Grammar of Vim",
+            par: 22,
+            keystrokeLimit: 33,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go._- ",
+            map: [
+                "delete   extra   words   here",
+                "cut  the  double  spaces  out",
+                "prune  redundant  filler  now",
+                "trim  to  reach  the  goal  G"
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0, 10],
+                [0, 20],
+                [1, 10],
+                [2, 10],
+                [3,  7]
+            ],
+            keystones: [
+                {row: 0, col: 7,  command: "d", label: "d"},
+                {row: 1, col: 5,  command: "D", label: "D"}
+            ],
+            npcs: [
+                {
+                    row: 2, col: 20,
+                    speaker: "The Grammarian",
+                    text: "Vim speaks in sentences: operator + motion. 'd' is the delete operator. 'dw' deletes to the next word, 'de' deletes to end of word, 'db' deletes backward, 'd$' deletes to end of line. 'dd' deletes the whole line. 'D' is shorthand for 'd$'. Master the grammar, master the editor."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 8: Count On It
+        // Text-as-terrain. Numeric count prefixes (1-9).
+        // Tight par/limit forces counted motions.
+        // =====================================================
+        {
+            name: "Count On It",
+            par: 12,
+            keystrokeLimit: 18,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go._",
+            map: [
+                "one.two.three.four.five",
+                "six.seven.eight.nine.G"
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0,  4],
+                [0,  8],
+                [0, 14],
+                [0, 19],
+                [1,  4]
+            ],
+            keystones: [
+                {row: 0, col: 11, command: "count", label: "1-9"}
+            ],
+            npcs: [
+                {
+                    row: 1, col: 10,
+                    speaker: "The Accountant",
+                    text: "Prefix any motion with a number to repeat it that many times. '3w' jumps three words forward. '5l' moves five characters right. The keystroke limit here is tight — you cannot afford to tap 'w' one step at a time. Count your moves."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 9: Cut and Paste
+        // Text-as-terrain. y (yank), p/P (paste).
+        // Rearrange scrambled lines to reach the exit.
+        // =====================================================
+        {
+            name: "Cut and Paste",
+            par: 25,
+            keystrokeLimit: 38,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go._ -",
+            map: [
+                "copy-this-word-forward",
+                "yank-a-line-then-paste",
+                "put-it-after-with-p-P",
+                "navigate-to-exit-hereG"
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0,  5],
+                [0, 15],
+                [1,  7],
+                [2,  8],
+                [3,  5]
+            ],
+            keystones: [
+                {row: 0, col: 10, command: "y", label: "y"},
+                {row: 1, col: 12, command: "p", label: "p"},
+                {row: 2, col: 16, command: "P", label: "P"}
+            ],
+            npcs: [
+                {
+                    row: 3, col: 10,
+                    speaker: "The Librarian",
+                    text: "Vim keeps a register — a clipboard. 'yy' yanks the current line. 'yw' yanks to the next word start. 'p' pastes after the cursor; 'P' pastes before it. Combined with delete, you can move text anywhere. The editor is your scalpel and your glue."
+                }
+            ]
+        },
+
+        // =====================================================
+        // Level 10: Seek and You Shall Find
+        // Text-as-terrain. /, ?, n, N, *, #, %.
+        // Code-like text with brackets for % practice.
+        // =====================================================
+        {
+            name: "Seek and You Shall Find",
+            par: 18,
+            keystrokeLimit: 27,
+            textTerrain: true,
+            walkableChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Go._- ()[]{}=,;!",
+            map: [
+                "fn(foo) { return bar; }",
+                "arr[0] = fn(arr[1]);   ",
+                "if (foo == bar) { ok } ",
+                "while (ok) { seek(it) }",
+                "find.all.matches.hereG "
+            ],
+            startRow: 0,
+            startCol: 0,
+            coins: [
+                [0,  4],
+                [1,  4],
+                [2,  4],
+                [3,  7],
+                [4,  5]
+            ],
+            keystones: [
+                {row: 0, col: 8,  command: "/", label: "/"},
+                {row: 1, col: 9,  command: "n", label: "n"},
+                {row: 2, col: 15, command: "*", label: "*"},
+                {row: 3, col: 11, command: "%", label: "%"}
+            ],
+            npcs: [
+                {
+                    row: 4, col: 10,
+                    speaker: "The Seeker",
+                    text: "Search is your long-range weapon. '/' searches forward, '?' backward — type the pattern and press Enter. 'n' jumps to the next match, 'N' to the previous. '*' searches for the word under your cursor, '#' goes backward. '%' leaps between matching brackets. In code, these are essential."
                 }
             ]
         }
