@@ -1,0 +1,19 @@
+name: vim-game
+type: repo
+state: paused
+one_liner: AI agent that plays Vim Adventures — 15 levels, Playwright + Anthropic + OCR automation
+tags: [gaming, ai-agent, python, playwright, anthropic, vim, automation]
+location: /home/teedge/projects/vim-game
+repo: teedge/vim-game
+created: 2026-03-27
+priority: low
+current_focus: Game complete — all 15 levels implemented, 113KB HTML build artifact generated
+next_action: "(needs human review) — unclear if this was a one-shot experiment or intended for ongoing use"
+resume_note: "All 15 levels are implemented and a full HTML build artifact exists. The agent uses Playwright to navigate Vim Adventures, Anthropic Claude for decision-making, and pytesseract for OCR to read game state. Stalled because the game appears complete as a demonstration. To resume: determine if this is a one-off demo or if there are new levels/features to automate. The untracked screenshots suggest a recent session was run."
+key_files:
+  - agent/
+  - main.py
+  - build.sh
+  - requirements.txt
+links: {}
+related: []
